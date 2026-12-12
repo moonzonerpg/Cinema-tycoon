@@ -1,0 +1,37 @@
+export const genres=["Ação","Drama","Comédia","Terror","Animação","Ficção científica","Fantasia","Romance","Suspense"];
+export const talent=[{name:"Alex Morgan",role:"Direção",skill:82,cost:3},{name:"Sofia Bennett",role:"Direção",skill:65,cost:1},{name:"Maya Brooks",role:"Elenco",skill:90,cost:5},{name:"Daniel Reed",role:"Elenco",skill:70,cost:2},{name:"Elena Park",role:"Roteiro",skill:85,cost:2},{name:"Lucas Stone",role:"Roteiro",skill:64,cost:1}];
+const round=n=>Math.round(n*100)/100;
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const fail=m=>{throw Error(m)};
+const str=(v,n=80)=>typeof v==="string"?v.trim().slice(0,n):"";
+const amount=(v,min,max)=>{if(typeof v!=="number"||!Number.isFinite(v)||v<min||v>max)fail("Valor inválido");return round(v)};
+const log=(p,week,label,value=0)=>{p.ledger.unshift({week,label,value:round(value)});p.ledger=p.ledger.slice(0,160)};
+function money(p,w,label,v){if(v<0&&p.cash+v<0)fail("Saldo insuficiente");p.cash=round(p.cash+v);log(p,w,label,v)}
+export function init(s){s.week??=0;s.news??=[];s.rivals??=[{name:"Atlas Pictures",cash:120,total:0},{name:"Horizon Entertainment",cash:100,total:0},{name:"Silverline Films",cash:90,total:0}];for(const p of s.players){p.cash??=100;p.rep??=10;p.projects??=[];p.ledger??=[];p.posts??=[];p.awards??=[];p.debt??=0;p.voted??=false}}
+function project(p,id){const f=p.projects.find(x=>x.id===id);if(!f)fail("Projeto não encontrado");return f}
+const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return(h>>>0)/4294967296};
+export function command(s,p,b){if(!s.started||!p.studio)fail("Funde seu estúdio primeiro");init(s);const w=s.week;if(b.week!==w)fail("A semana mudou. Tente novamente.");if(p.voted&&b.op!=="vote")fail("Cancele sua confirmação antes de agir");let f;
+switch(b.op){
+case "project":{const title=str(b.title);if(!title||!genres.includes(b.genre)||!["Filme","Série"].includes(b.kind))fail("Preencha o projeto");if(p.projects.length>=100)fail("Limite de 100 projetos");const budget=amount(b.budget,1,300);const script=str(b.script,700);if(!script)fail("Escreva uma sinopse");const franchise=str(b.franchise);money(p,w,"Produção: "+title,-budget);p.projects.push({id:crypto.randomUUID(),title,genre:b.genre,kind:b.kind,budget,script,franchise,stage:"Desenvolvimento",remaining:Math.max(3,Math.ceil(budget/20)+3),team:[],marketing:0,hype:0,gross:0,domestic:0,international:0,age:0,quality:0,critic:0,audience:0,stream:false,merch:false});break;}
+case "hire":{f=project(p,b.id);const t=talent.find(x=>x.name===b.talent);if(!t||f.stage!=="Desenvolvimento"||f.team.some(x=>x.role===t.role))fail("Contratação indisponível");money(p,w,"Contrato: "+t.name,-t.cost);f.team.push(t);break;}
+case "campaign":{f=project(p,b.id);if(["Encerrado","Em cartaz","Streaming"].includes(f.stage))fail("Campanha pré-lançamento encerrada");const cost=amount(b.cost,0.1,50);if(!["Trailer","Pôster","Pré-venda","Anúncio"].includes(b.format))fail("Formato inválido");money(p,w,b.format+": "+f.title,-cost);f.marketing=round(f.marketing+cost);f.hype=round(f.hype+Math.sqrt(cost)*7);post(p,w,f.title+" • "+b.format,f.hype);break;}
+case "post":{const msg=str(b.message,280);if(!msg)fail("Escreva a publicação");if(p.posts.filter(x=>x.week===w).length>=5)fail("Limite de 5 publicações por semana");post(p,w,msg,p.rep);break;}
+case "release":{f=project(p,b.id);if(f.stage!=="Pronto")fail("Projeto ainda não está pronto");if(f.kind==="Série")fail("Séries são lançadas via streaming");f.stage="Em cartaz";f.age=0;score(p,f);break;}
+case "stream":{f=project(p,b.id);if(f.stream||!(f.stage==="Encerrado"||f.stage==="Pronto"&&f.kind==="Série"))fail("Contrato indisponível");if(!["Netflix","Prime Video","Disney+","Max"].includes(b.partner))fail("Distribuidora inválida");if(!f.quality)score(p,f);const fee=round(f.budget*(0.25+f.quality/100)+(f.gross||0)*0.04);f.stream=b.partner;f.stage="Streaming";money(p,w,"Licença "+b.partner+": "+f.title,fee);break;}
+case "merch":{f=project(p,b.id);if(f.merch||!["Em cartaz","Encerrado","Streaming"].includes(f.stage))fail("Licenciamento indisponível");money(p,w,"Fabricação de produtos: "+f.title,-2);f.merch=true;break;}
+case "festival":{f=project(p,b.id);if(f.entered||!f.quality)fail("Inscrição indisponível");money(p,w,"Inscrição em festival: "+f.title,-0.2);f.entered=true;break;}
+case "loan":{const v=amount(b.amount,1,50);if(p.debt+v>100)fail("Limite de crédito atingido");p.debt=round(p.debt+v);money(p,w,"Empréstimo",v);break;}
+case "repay":{const v=amount(b.amount,0.01,p.debt);money(p,w,"Amortização",-v);p.debt=round(p.debt-v);break;}
+case "vote":{p.voted=!!b.value;if(s.players.every(x=>x.studio&&x.voted))advance(s);break;}
+default:fail("Ação inválida");
+}}
+function post(p,w,message,hype){const n=Math.round((hype+5)*110*(0.7+hash(message+w)));p.posts.unshift({week:w,message,views:n*12,likes:n,comments:Math.round(n*.09),shares:Math.round(n*.04)});p.posts=p.posts.slice(0,80)}
+function score(p,f){f.quality=clamp(Math.round(38+Math.log2(f.budget+1)*4+f.team.reduce((a,t)=>a+(t.skill-40)*.19,0)+hash(f.id)*15),1,99);f.critic=clamp(Math.round(f.quality+(hash(f.id+"c")-.5)*22),1,99);f.audience=clamp(Math.round(f.quality+(hash(f.id+"a")-.5)*24),1,99)}
+function advance(s){s.week++;const w=s.week;let open=s.players.flatMap(p=>p.projects).filter(f=>f.stage==="Em cartaz"&&f.age===0).length;for(const p of s.players){p.voted=false;const cost=round(.25+p.projects.filter(f=>["Desenvolvimento","Filmagem","Pós-produção"].includes(f.stage)).length*.12+p.debt*.002);p.cash=round(p.cash-cost);log(p,w,"Despesas operacionais e juros",-cost);
+for(const f of p.projects){if(["Desenvolvimento","Filmagem","Pós-produção"].includes(f.stage)){f.remaining--;f.stage=f.remaining===0?"Pronto":f.remaining<=1?"Pós-produção":"Filmagem";if(f.stage==="Pronto")s.news.unshift({week:w,text:p.studio+" concluiu "+f.title});}
+else if(f.stage==="Em cartaz"){const gross=round(f.budget*(.45+f.audience/100)*(.65+Math.log1p(f.marketing)*.35)*(1+f.hype/160)*Math.pow(.58,f.age)/(1+Math.max(0,open-1)*.12)*(.65+hash(f.id+w)*.7));f.gross=round(f.gross+gross);f.domestic=round(f.domestic+gross*.43);f.international=round(f.gross-f.domestic);money(p,w,"Bilheteria líquida: "+f.title,gross*.48);f.age++;if(f.age>=8||gross<.1){f.stage="Encerrado";p.rep=clamp(p.rep+Math.round((f.audience-50)/10),0,100)}if(f.age===1)s.news.unshift({week:w,text:f.title+" estreia com US$ "+gross+" mi e "+f.critic+"% da crítica"});}
+if(f.merch&&f.age<12){money(p,w,"Royalties: "+f.title,round((f.audience/100)*(.1+f.gross*.003)));f.merchWeeks=(f.merchWeeks||0)+1;if(f.merchWeeks>=12)f.merch=false;}
+if(f.entered&&!f.judged&&w%13===0){f.judged=true;if(f.critic+hash(f.id+"award")*20>=85){p.awards.push({title:f.title,week:w,name:"Prêmio do júri"});p.rep=clamp(p.rep+5,0,100);s.news.unshift({week:w,text:f.title+" venceu o prêmio do júri!"})}}
+}}
+for(const r of s.rivals){const g=round(5+hash(r.name+w)*35);r.total=round(r.total+g);r.cash=round(r.cash+g*.12-1);if(w%4===0)s.news.unshift({week:w,text:r.name+" registra US$ "+g+" mi em bilheteria semanal"});}s.news=s.news.slice(0,100)}
+export function view(s,p){return {week:s.week,me:{cash:p.cash,rep:p.rep,projects:p.projects,ledger:p.ledger,posts:p.posts,awards:p.awards,debt:p.debt,voted:p.voted},news:s.news,rivals:s.rivals,standings:s.players.map(x=>({name:x.studio||x.name,cash:x.cash,total:round(x.projects.reduce((a,f)=>a+f.gross,0)),voted:x.voted})),talent,genres}}
