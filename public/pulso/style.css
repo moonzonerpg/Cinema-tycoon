@@ -1118,3 +1118,363 @@ select {
     margin: 5px 0;
   }
 }
+
+.comic {
+  width: min(1080px, 96vw);
+  background: #090d18;
+}
+.strip {
+  display: flex;
+  gap: 6px;
+  margin: 15px 0;
+  isolation: isolate;
+  overflow: hidden;
+}
+.frame {
+  margin: 0;
+  position: relative;
+  flex: 1;
+  isolation: isolate;
+  background: #33225f;
+  overflow: hidden;
+  min-height: clamp(240px, 43vh, 460px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: start;
+  padding: 15px;
+  border: 3px solid #f4f5e4;
+  animation: appear 0.3s both;
+}
+.frame img,
+.frame:before,
+.frame:after {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: contrast(1.45) saturate(1.55);
+}
+.frame:before,
+.frame:after {
+  content: "";
+  z-index: -2;
+  background: linear-gradient(30deg, #101438, #1cb2c98c);
+  mix-blend-mode: color;
+}
+.frame:after {
+  background: radial-gradient(#0a071ea8 0.9px, transparent 1.2px) 0 0/4px 4px;
+  mix-blend-mode: multiply;
+  z-index: -1;
+}
+.frame.f1 {
+  animation-delay: 0.14s;
+  flex: 0.88;
+}
+.frame.f2 {
+  animation-delay: 0.27s;
+}
+.frame.f1:before {
+  background: linear-gradient(45deg, #ff3165, #e39736);
+}
+.frame.f1 img {
+  object-position: 50% 30%;
+}
+.frame figcaption {
+  padding: 6px 10px;
+  background: var(--y);
+  font: 19px/1 display;
+  color: #111222;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+  box-shadow: 3px 3px #131729;
+}
+.frame blockquote {
+  margin: 8px 0 0;
+  background: #fffeef;
+  color: #101225;
+  padding: 12px;
+  font: italic bold 16px/1.26 Arial;
+  box-shadow: 5px 5px #080a18;
+  transform: rotate(-1deg);
+}
+.f1 blockquote {
+  border-radius: 18px;
+  transform: rotate(2deg);
+}
+.f1 blockquote:before {
+  content: "";
+  position: absolute;
+  left: 30%;
+  top: -15px;
+  border: 10px solid transparent;
+  border-bottom: 18px solid #fffeef;
+  border-top: 0;
+}
+.strip .frame:only-child {
+  min-height: 190px;
+}
+.frame:only-child blockquote {
+  font-size: 14px;
+}
+.choices,
+.dest {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.choices button {
+  font: 14px/1.4 Arial;
+  text-align: left;
+}
+.choices b,
+.brief b {
+  display: block;
+  color: var(--y);
+  font: 20px/1.15 display;
+  margin-bottom: 4px;
+}
+.brief {
+  font: 14px/1.45 Arial;
+  padding: 12px 14px;
+  background: #122234;
+  border-left: 3px solid #37e4ef;
+  margin: 10px 0;
+}
+.street {
+  width: min(760px, 96vw);
+}
+.street p {
+  margin: 10px 0;
+  font-size: 14px;
+}
+.hire {
+  width: 46px;
+  height: 54px;
+  float: left;
+  margin-right: 12px;
+  object-fit: cover;
+}
+.dest {
+  grid-template-columns: repeat(3, 1fr);
+}
+.dest button,
+.dest > b {
+  padding: 10px 4px;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.dest > b {
+  border: 1px solid #fffa64;
+  color: var(--y);
+}
+.streetBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #121926;
+  margin-bottom: 8px;
+  padding: 4px;
+  border: 1px solid #374351;
+  font-size: 13px;
+}
+.streetBar button,
+.task button {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.streetBar button:first-child {
+  background: var(--y);
+  color: #121627;
+}
+.streetBar button:nth-of-type(2) {
+  margin-left: auto;
+  color: #56e5df;
+}
+.streetBar button:last-child {
+  border-color: #cbf2ff;
+}
+.task {
+  text-align: center;
+  color: #fffab1;
+  margin: 5px 0;
+  font-size: 14px;
+}
+.task button {
+  padding: 3px 6px;
+}
+.tile .pins {
+  position: absolute;
+  top: 35%;
+  left: 6px;
+  display: flex;
+  gap: 2px;
+  pointer-events: none;
+  line-height: 1;
+}
+.pins span:not(:empty),
+.pins b {
+  background: #04070fdb;
+  padding: 1px 3px;
+  font-size: 14px;
+}
+.pins b {
+  color: #45fff1;
+}
+.audit {
+  margin: 15px 0;
+}
+.audit details {
+  border-bottom: 1px solid #283960;
+  padding: 6px 0;
+}
+.audit summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+.audit p {
+  margin: 7px 10px;
+  font-size: 13px;
+}
+@media (min-width: 981px) and (max-height: 850px) {
+  .game .mission p {
+    font-size: 13px;
+  }
+  .game .table .row {
+    padding: 4px 0;
+  }
+  .game .slot,
+  .game .boost {
+    min-height: 37px;
+    padding: 7px;
+  }
+  .game .hand .cover {
+    height: 6vh;
+  }
+  .game .table .tile {
+    height: 13.7vh;
+    min-height: 95px;
+  }
+  .game .table .tile strong {
+    font-size: 21px;
+  }
+  .game .task {
+    margin: 2px 0;
+  }
+  .game .streetBar {
+    margin-bottom: 4px;
+  }
+  .game .mission {
+    margin-top: 8px;
+  }
+  .game .tile .pins {
+    top: 30%;
+  }
+}
+@media (max-width: 760px) {
+  .comic,
+  .street {
+    padding: 11px;
+  }
+  .strip {
+    display: block;
+  }
+  .frame {
+    min-height: 150px;
+    padding: 9px;
+    margin-bottom: 4px;
+  }
+  .frame.f1 img {
+    object-position: 50% 25%;
+  }
+  .frame blockquote {
+    max-width: 76%;
+    align-self: end;
+    font-size: 13px;
+    padding: 7px;
+  }
+  .frame figcaption {
+    font-size: 16px;
+  }
+  .choices {
+    grid-template-columns: 1fr;
+  }
+  .dest button,
+  .dest > b {
+    font-size: 12px;
+  }
+  .streetBar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    font-size: 11px;
+    text-align: center;
+  }
+  .streetBar button,
+  .task button {
+    font-size: 11px;
+    padding: 5px 2px;
+  }
+  .streetBar button:nth-of-type(2) {
+    margin: 0;
+  }
+  .task {
+    font-size: 12px;
+  }
+  .pins span:not(:empty),
+  .pins b {
+    font-size: 10px;
+    padding: 1px;
+  }
+  .tile .pins {
+    top: 28%;
+    gap: 1px;
+  }
+  .game .tilehead span {
+    font-size: 11px;
+  }
+  .game .tilehead {
+    gap: 0;
+  }
+  .game .flag {
+    padding: 1px;
+  }
+  .game .hint {
+    margin: 4px 0;
+  }
+  .comic h2,
+  .street h2 {
+    font-size: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .strip .frame.person {
+    background: #1d1d37;
+    min-height: 165px;
+  }
+  .strip .frame.person img {
+    width: 50%;
+    object-position: 50% 35%;
+  }
+  .strip .frame.person blockquote {
+    max-width: 56%;
+    margin: 0;
+    transform: none;
+    align-self: flex-end;
+  }
+  .strip .frame.person figcaption {
+    align-self: flex-end;
+    margin: 0 2px 6px;
+  }
+  .strip .frame.person blockquote:before {
+    top: 45%;
+    left: -14px;
+    border: 8px solid transparent;
+    border-right: 12px solid #fffeef;
+  }
+}

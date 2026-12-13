@@ -139,3 +139,117 @@ test("Repetidor and Ressonância stack. Contract scores only on last turn", () =
     g.turn = g.max;
   }
 });
+import { projection, streetOptions } from "../public/pulso/game.js";
+import { decision, book, finale } from "../public/pulso/vozes.js";
+function stage() {
+  const g = start(list.slice(0, 2));
+  g.grid.forEach((r) => r.fill(0));
+  g.people[0].pos = 0;
+  g.people[1].pos = 8;
+  g.jobs = [4, 3, 6, 0];
+  g.gigs = [0, 0, 0, 0];
+  g.weather = [];
+  return g;
+}
+function round(g, street, z = 0, other = 8) {
+  g.people.forEach((p, i) => {
+    p.hand = [0, 1, 2, 3, 4];
+    p.deck = [5, 6];
+    const target = i ? other : z;
+    validate(g, i, {
+      turn: g.turn,
+      boost: false,
+      moves: [
+        [0, target],
+        [1, target],
+      ],
+      street: i ? 0 : street,
+    });
+  });
+  resolve(g);
+}
+test("Movement, fee, service and no duplicate payout", () => {
+  const g = stage(),
+    p = g.people[0];
+  const plan = {
+    moves: [
+      [0, 4],
+      [1, 4],
+    ],
+    boost: false,
+    op: 5,
+  };
+  const preview = projection(g, 0, plan);
+  assert.equal(p.coins, 3);
+  assert.equal(preview.s.service, 3);
+  round(g, 5, 4);
+  assert.equal(p.pos, 4);
+  assert.equal(p.coins, 4);
+  assert.equal(p.served, 1);
+  assert.equal(g.grid[4][0], preview.rows[4][0]);
+  round(g, 0, 4);
+  assert.equal(p.served, 1);
+  assert.equal(g.taken, false);
+});
+test("Recruitment, tower persistence, cooldown and recording risk", () => {
+  let g = stage(),
+    p = g.people[0];
+  p.hand = [0, 1, 2, 3, 4];
+  const tryAction = (street) =>
+    validate(g, 0, {
+      turn: 1,
+      moves: [
+        [0, 0],
+        [1, 0],
+      ],
+      boost: false,
+      street,
+    });
+  for (const invalid of [0.5, 19, 13, 1, -1, "2"])
+    assert.throws(() => tryAction(invalid));
+  round(g, 0);
+  round(g, 13);
+  assert.ok(streetOptions(g, 0)[13][3]);
+  round(g, 10, 3);
+  assert.equal(g.grid[0][0], 9);
+  round(g, 11);
+  assert.equal(p.tape, 1);
+  g.grid[0] = [0, 12];
+  round(g, 11, 1, 0);
+  assert.equal(p.tape, 0);
+  g.grid[0] = [12, 0];
+  round(g, 11);
+  round(g, 11);
+  round(g, 12);
+  assert.equal(p.paid, 5);
+});
+test("All episodes have two interactive pages. Outcomes follow prior decisions", () => {
+  assert.equal(book.length, 6);
+  for (let i = 0; i < 6; i++) {
+    const g = start(list.slice(0, 1), i);
+    g.story = { path: [], pending: true };
+    for (const side of [0, 1]) {
+      assert.equal(book[i][2 * side].length, 3);
+      decision(g, side);
+      assert.equal(g.story.pending, false);
+      g.turn = 4;
+    }
+    assert.deepEqual(g.story.path, [0, 1]);
+  }
+  assert.equal(
+    new Set([0, 6, 12].map((n) => finale(Array(n).fill(0))[0])).size,
+    3,
+  );
+});
+test("Campaign can finish on mission success even behind on points", () => {
+  const g = stage();
+  g.level = 0;
+  g.turn = 4;
+  g.story = { path: [0, 1] };
+  g.people[1].score = 100;
+  g.grid[1][0] = 5;
+  g.grid[3][0] = 5;
+  round(g, 0);
+  assert.deepEqual(g.end, [1]);
+  assert.equal(g.win, true);
+});

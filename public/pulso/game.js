@@ -268,6 +268,15 @@ export function start(list, level = -1, opts = {}) {
       used: false,
       plan: null,
     });
+    Object.assign(p, {
+      pos: spots[i],
+      towers: [],
+      coins: 3,
+      team: [],
+      served: 0,
+      paid: 0,
+      tape: 0,
+    });
     grid[spots[i]][i] = 2;
     draw(p);
   });
@@ -281,6 +290,9 @@ export function start(list, level = -1, opts = {}) {
     max,
     mode: sandbox ? opts.mode : 0,
     opts: sandbox ? structuredClone(opts) : null,
+    jobs: cycle(),
+    gigs: shuffle([0, 1, 2, 3, 4, 5, 0, 1]),
+    taken: false,
     order: [...cycle(), ...cycle()].slice(0, max),
     weather:
       sandbox && !opts.events
@@ -328,7 +340,13 @@ export function validate(g, i, a) {
     cost > p.power + (a.boost && p.c === 3 ? 3 : 0)
   )
     throw Error("Verifique as cartas e a energia.");
-  p.plan = { moves: a.moves, boost: a.boost };
+  const op = a.street ?? 0;
+  if (p.pos != null) {
+    const option = streetOptions(g, i)[op];
+    if (!Number.isInteger(op) || !option || option[3] || option[1] > p.coins)
+      throw Error("Operação indisponível.");
+  }
+  p.plan = { moves: a.moves, boost: a.boost, op };
 }
 
 const adj = zones.map((_, z) => near(z));
@@ -421,6 +439,7 @@ function effects(g, i, plan, old) {
     if (k === 22) points += Math.min(2, controlled);
     if (k === 23 && z !== 4) add[8 - z] += 2;
   }
+  streetEffects(g, i, plan, add, safe);
   return { add, loss, safe, half, sacrifice, points, charge, cost };
 }
 function score(g, i, plan, signal, controls) {
@@ -445,14 +464,16 @@ function score(g, i, plan, signal, controls) {
     g.turn === g.max && g.people[i].contract?.every((z) => controls[z] === i)
       ? 5
       : 0;
+  const act = settlement(g, i, plan, controls);
   return {
+    ...act,
     owned,
     bonus,
     route,
     spotlight,
     extra,
     contract,
-    gain: owned + route + spotlight + extra + contract,
+    gain: act.street + owned + route + spotlight + extra + contract,
   };
 }
 const clamp = (v) => Math.max(0, Math.min(12, v));
@@ -481,6 +502,8 @@ export function resolve(g) {
     }),
   );
   const controls = g.grid.map(owner);
+  const finalGrid = g.grid;
+  const original = grid;
   const details = people.map((p, i) => {
     const e = effectsList[i],
       s = score(g, i, p.plan, e, controls),
@@ -495,30 +518,52 @@ export function resolve(g) {
       }
       p.hand.splice(p.hand.indexOf(k), 1);
     }
+    commitOp(g, i, p, plan, s);
     p.score += s.gain;
     p.used = (p.used || plan.boost) && !(turn === 4 && p.mods?.includes(11));
     p.power = Math.min(7, 5 + Math.max(0, p.power - e.cost + e.charge));
+    if (s.job && gig(g) === 3) p.power = 7;
+    if (s.job && gig(g) === 5) p.used = false;
     draw(p);
     return { ...plan, ...s };
   });
   people.forEach((p) => (p.plan = null));
-  g.logs.unshift({ turn, details, hot, controls, event });
-  if (turn === max) {
+  g.logs.unshift({
+    turn,
+    details,
+    hot,
+    controls,
+    event,
+    before: original,
+    after: finalGrid,
+    signals: effectsList.map((e) => [
+      e.add,
+      e.safe.map(Number),
+      e.loss,
+      e.half,
+      e.sacrifice,
+    ]),
+    target: site(g),
+  });
+  if (details.some((d) => d.job)) g.taken = true;
+  if (turn % 2 === 0) g.taken = false;
+  if (turn === max || (g.story && level < 4 && turn >= 4 && storyWin(g))) {
     let best = Math.max(...people.map((p) => p.score));
     g.end = people
       .map((p, i) => (p.score === best ? i : -1))
       .filter((i) => i >= 0);
-    g.win =
-      g.end.includes(0) &&
-      (level < 0 ||
-        [
-          true,
-          controls[4] === 0,
-          !!details[0].bonus,
-          people[0].score >= 30,
-          controls[8] === 0,
-          true,
-        ][level]);
+    g.win = g.story
+      ? storyWin(g)
+      : g.end.includes(0) &&
+        (level < 0 ||
+          [
+            true,
+            controls[4] === 0,
+            !!details[0].bonus,
+            people[0].score >= 30,
+            controls[8] === 0,
+            true,
+          ][level]);
     return;
   }
   if (level === 4 || g.mode === 3) g.grid[hot].fill(0);
@@ -550,6 +595,32 @@ export function ai(g, i) {
       (g.turn === 4 && p.mods?.includes(11)));
   let best = -Infinity,
     pick;
+  const ops =
+    p.pos == null
+      ? [0]
+      : streetOptions(g, i).flatMap((o, j) =>
+          o[3] || o[1] > p.coins ? [] : [j],
+        );
+  const priority = (op) => {
+    const f = position(p, op),
+      margin = g.grid[f][i] - Math.max(...g.grid[f].filter((_, j) => j !== i));
+    let v = Math.random() * 1.5;
+    if (op === 0) v += p.coins < 2 ? 2 : 0;
+    if (op >= 1 && op <= 9)
+      v +=
+        (f === hot ? 1 : 0) +
+        (f === site(g) && !g.taken ? 4 : 0) +
+        (margin >= -2 && margin <= 0 ? 1 : 0);
+    if (op === 10 && g.max - g.turn >= 3) v += 2;
+    if (op === 11 && margin > 0) v += 1.8 + p.tape;
+    if (op === 12 && p.tape === 2 && margin <= 0) v += 3;
+    if (op >= 13 && g.max - g.turn >= 2) v += 2.3;
+    return v;
+  };
+  const ranked = ops
+    .map((op) => [op, priority(op)])
+    .sort((a, b) => b[1] - a[1]);
+  const preferred = ranked[0][0];
   const rivals = g.grid.map((r) => r.filter((_, j) => j !== i));
   for (const a of p.hand)
     for (const b of p.hand) {
@@ -567,6 +638,8 @@ export function ai(g, i) {
                 [b, y],
               ],
               boost,
+              op: preferred,
+              street: preferred,
               turn: g.turn,
             },
             e = effects(g, i, plan, old);
@@ -589,6 +662,7 @@ export function ai(g, i) {
             return -1;
           });
           v += score(g, i, plan, e, controls).gain;
+          if (preferred === 11 && controls[p.pos] === i) v += 2;
           if (
             diff === 2 &&
             p.hand.includes(13) &&
@@ -603,4 +677,202 @@ export function ai(g, i) {
         }
     }
   validate(g, i, pick);
+}
+
+export const staff = [
+  ["Bia", "Ciclista", 31, "+1 de influência em cada chegada por deslocamento."],
+  ["Davi", "Produtor", 34, "Cada serviço bem-sucedido vale mais 2 pontos."],
+  [
+    "Jana",
+    "Técnica",
+    33,
+    "Antenas próprias também protegem contra perdas rivais.",
+  ],
+  ["Noé", "Locutor", 37, "+1 ponto por rodada se controlar o local da equipe."],
+  [
+    "Eco",
+    "Operadora",
+    5,
+    "Usar uma carta na posição da equipe soma +1 ali, uma vez por rodada.",
+  ],
+];
+export const jobs = [
+  "Rádio de bairro",
+  "Entrega urgente",
+  "Sessão clandestina",
+  "Correio da madrugada",
+  "Sinal ao vivo",
+  "Ponto de encontro",
+];
+export const gig = (g) => g.gigs?.[Math.floor((g.turn - 1) / 2)] ?? 0;
+export const fee = (g) =>
+  [
+    [3, 2],
+    [2, 5],
+    [4, 0],
+    [2, 2],
+    [3, 1],
+    [2, 3],
+  ][gig(g)];
+export const gigDesc = (g) =>
+  fee(g)[0] +
+  " pontos e " +
+  fee(g)[1] +
+  " ¢" +
+  [
+    "",
+    "",
+    "",
+    " e energia cheia",
+    " e +1 nível de fita",
+    " e recarga da habilidade",
+  ][gig(g)];
+export const site = (g) => g.jobs?.[Math.floor((g.turn - 1) / 2)];
+export const position = (p, op) => (op >= 1 && op <= 9 ? op - 1 : p.pos);
+const walking = (p, z) => near(p.pos).includes(z);
+export const payout = [0, 2, 5, 9];
+export function streetOptions(g, i) {
+  const p = g.people[i];
+  if (p.pos == null) return [];
+  const z = p.pos;
+  let opts = [["Fazer caixa", 0, "Receba 2 créditos extras."]];
+  for (let t = 0; t < 9; t++)
+    opts.push([
+      zones[t],
+      walking(p, t) ? 0 : 2,
+      "Mova a equipe e some 2 de influência no destino.",
+      t === z,
+    ]);
+  opts.push(
+    [
+      "Instalar antena",
+      3,
+      "+1 de influência aqui a cada rodada, já nesta. Máximo de duas.",
+      p.towers.includes(z) || p.towers.length >= 2,
+    ],
+    [
+      "Gravar sinal",
+      0,
+      "Se dominar o local da equipe, suba um nível. Se falhar, perca a gravação. No nível 3 ou no fim, receba os pontos automaticamente.",
+    ],
+    [
+      "Transmitir fita",
+      0,
+      "Converta a gravação em " + payout[p.tape] + " pontos e zere a fita.",
+      !p.tape,
+    ],
+  );
+  staff.forEach(([name, role, , text], id) =>
+    opts.push([
+      name + " • " + role,
+      4,
+      text,
+      p.team.includes(id) || p.team.length >= 2,
+    ]),
+  );
+  return opts;
+}
+export function opName(g, i, op) {
+  if (op >= 1 && op <= 9) return "Ir a " + zones[op - 1];
+  return streetOptions(g, i)[op]?.[0] || "";
+}
+function streetEffects(g, i, plan, add, safe) {
+  const p = g.people[i],
+    op = plan.op ?? 0;
+  if (p.pos == null) return;
+  const pos = position(p, op),
+    has = (n) => p.team.includes(n) || op === 13 + n;
+  if (pos !== p.pos) add[pos] += has(0) ? 3 : 2;
+  if (has(4) && plan.moves.some(([, z]) => z === pos)) add[pos]++;
+  for (const z of op === 10 ? [...p.towers, pos] : p.towers) {
+    add[z]++;
+    if (has(2)) safe[z] = true;
+  }
+}
+function settlement(g, i, plan, controls) {
+  const p = g.people[i],
+    op = plan.op ?? 0;
+  if (p.pos == null) return { street: 0 };
+  const pos = position(p, op),
+    holds = controls[pos] === i,
+    has = (n) => p.team.includes(n) || op === 13 + n;
+  const job = site(g) === pos && holds && !g.taken;
+  let tape = p.tape,
+    cash = 0;
+  if (op === 11) tape = holds ? tape + 1 : 0;
+  if (op === 12 || tape === 3 || g.turn === g.max) {
+    cash = payout[tape];
+    tape = 0;
+  }
+  if (job && gig(g) === 4) {
+    if (++tape === 3 || g.turn === g.max) {
+      cash += payout[tape];
+      tape = 0;
+    }
+  }
+  let service = job ? fee(g)[0] + (has(1) ? 2 : 0) : 0,
+    radio = has(3) && holds ? 1 : 0;
+  return {
+    pos,
+    job,
+    tape,
+    cash,
+    service,
+    radio,
+    street: service + radio + cash,
+  };
+}
+function commitOp(g, i, p, plan, s) {
+  if (p.pos == null) return;
+  const op = plan.op ?? 0;
+  s.action = opName(g, i, op);
+  s.earned = 1 + (op === 0 ? 2 : 0) + (s.job ? fee(g)[1] : 0);
+  s.price = streetOptions(g, i)[op][1];
+  p.coins += s.earned - s.price;
+  p.pos = s.pos;
+  p.tape = s.tape;
+  if (op === 10) p.towers.push(p.pos);
+  if (op >= 13) p.team.push(op - 13);
+  if (s.job) p.served++;
+  p.paid += s.cash;
+}
+export function projection(g, i, plan) {
+  const old = g.grid.map(owner),
+    e = effects(g, i, plan, old);
+  const rows = g.grid.map((r, z) =>
+    r.map((n, j) =>
+      clamp(n + (i === j ? e.add[z] - sacrifice(e, z) : -damage(e, z, n))),
+    ),
+  );
+  return { rows, s: score(g, i, plan, e, rows.map(owner)), e };
+}
+export function objective(g) {
+  if (!g.story) return chapters[g.level]?.[2];
+  const p = g.people[0];
+  return [
+    "Controle 3 distritos no fim de qualquer rodada. Recorde • " +
+      Math.max(0, ...g.logs.map((l) => l.details[0].owned)) +
+      "/3",
+    "Controle a Sé ao fim de duas rodadas. Progresso • " +
+      g.logs.filter((l) => l.controls[4] === 0).length +
+      "/2",
+    "Complete uma linha ou coluna em qualquer rodada. " +
+      (g.logs.some((l) => l.details[0].bonus) ? "Concluído!" : ""),
+    "Receba pelo menos 5 pontos em fitas. Gravados e pagos • " + p.paid + "/5",
+    "Conclua um serviço e controle Santos na última rodada. Serviços • " +
+      p.served +
+      "/1",
+    "Termine em primeiro contra os três coletivos.",
+  ][g.level];
+}
+function storyWin(g) {
+  const p = g.people[0];
+  return [
+    g.logs.some((l) => l.details[0].owned >= 3),
+    g.logs.filter((l) => l.controls[4] === 0).length >= 2,
+    g.logs.some((l) => l.details[0].bonus > 0),
+    p.paid >= 5,
+    p.served > 0 && g.logs[0].controls[8] === 0,
+    g.end?.includes(0),
+  ][g.level];
 }

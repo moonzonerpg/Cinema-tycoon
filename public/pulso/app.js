@@ -20,6 +20,19 @@ import {
   validate,
   zones,
 } from "./game.js";
+import {
+  staff,
+  jobs,
+  gig,
+  gigDesc,
+  streetOptions,
+  opName,
+  projection,
+  near,
+  site,
+  objective,
+} from "./game.js";
+import { objectives, tips, book, finale, decision } from "./vozes.js";
 import * as sound from "./som.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -300,11 +313,32 @@ function improve() {
 function intel() {
   modal(
     "Rede da cidade",
-    (g.people[me].contract
-      ? "<h3>Contrato secreto / +5</h3><p>Controle " +
-        contract(g.people[me]) +
-        " no fim da última rodada. Cada pessoa recebe um par secreto.</p>"
-      : "") +
+    (g.people[me].pos == null
+      ? ""
+      : "<h3>Equipes de rua</h3>" +
+        g.people
+          .map(
+            (p) =>
+              "<p><b>" +
+              esc(p.name) +
+              "</b> • " +
+              zones[p.pos] +
+              " • " +
+              p.coins +
+              " ¢ • Fita " +
+              p.tape +
+              "/3<br>" +
+              p.team.map((t) => staff[t][0]).join(" + ") +
+              " • Antenas " +
+              (p.towers.map((t) => zones[t]).join(", ") || "nenhuma") +
+              "</p>",
+          )
+          .join("")) +
+      (g.people[me].contract
+        ? "<h3>Contrato secreto / +5</h3><p>Controle " +
+          contract(g.people[me]) +
+          " no fim da última rodada. Cada pessoa recebe um par secreto.</p>"
+        : "") +
       "<h3>" +
       events[eventOf(g)][0] +
       "</h3><p>" +
@@ -456,11 +490,11 @@ function story() {
     '.webp)"><h2>' +
     c[0] +
     "</h2></div><p>" +
-    c[1] +
+    book[level][0][0][2] +
     "</p>" +
     tag(c[3] + " RODADAS / " + c[4] + " RIVAIS") +
     "<p>" +
-    c[2] +
+    objectives[level] +
     "</p>" +
     choose() +
     buildBtn() +
@@ -521,7 +555,312 @@ function lobby() {
       : "Aguardando o anfitrião…") +
     "</div></section>";
 }
+
+let action = 0;
+function strip(panels) {
+  return (
+    '<div class="strip">' +
+    panels
+      .map(
+        ([image, who, line], i) =>
+          '<figure class="frame ' +
+          ([31, 33, 34, 36, 37].includes(image) ? "person " : "") +
+          "f" +
+          i +
+          '">' +
+          pic(image) +
+          "<figcaption>" +
+          who +
+          "</figcaption><blockquote>" +
+          line +
+          "</blockquote></figure>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function comic() {
+  const l = g.level,
+    mid = g.turn > 1,
+    p = g.people[0],
+    ch = book[l],
+    left = g.story.path.at(-1) === 0;
+  const outcomes = mid
+    ? [
+        p.towers.includes(p.pos) || p.towers.length >= 2
+          ? "+3 créditos"
+          : "Antena em " + zones[p.pos],
+        "Reative a habilidade, receba 2 créditos e complete a energia",
+      ]
+    : [
+        "Recrute " +
+          staff[[0, 2, 4, 3, 1, 0][l]][0] +
+          " • " +
+          staff[[0, 2, 4, 3, 1, 0][l]][3],
+        "+5 créditos para escolher investimentos",
+      ];
+  const past = g.story.path.length
+    ? mid
+      ? "Sua escolha • " + ch[1][left ? 0 : 1]
+      : left
+        ? "A rede de bairro cede a bateria • +2 de energia inicial."
+        : "A central financia a operação • +2 créditos iniciais."
+    : "São Paulo / 2091";
+  dlg.classList.add("comic");
+  modal(
+    "0" + (l + 1) + " / " + chapters[l][0],
+    tag(past) +
+      strip(ch[mid ? 2 : 0]) +
+      '<div class="brief"><b>' +
+      objectives[l] +
+      "</b> " +
+      tips[l] +
+      '</div><div class="choices">' +
+      ch[mid ? 3 : 1]
+        .map((t, i) => btn("decide-" + i, "<b>" + t + "</b>" + outcomes[i]))
+        .join("") +
+      "</div>",
+  );
+}
+function closing() {
+  let [name, txt] = finale(g.story.path),
+    final = g.win && g.level === 5;
+  return (
+    strip([
+      [
+        final ? 38 : g.win ? 17 : 1,
+        final ? name : g.win ? "Sinal recebido" : "Canal interrompido",
+        book[g.level][g.win ? 4 : 5],
+      ],
+    ]) +
+    (final ? "<p>" + txt + "</p>" : "") +
+    "<p>" +
+    objective(g) +
+    "</p>"
+  );
+}
+dlg.addEventListener("close", () => {
+  if (!dlg.open) dlg.classList.remove("comic", "street");
+});
+function jobLabel() {
+  return g.taken
+    ? "Serviço concluído"
+    : jobs[gig(g)] +
+        " • " +
+        zones[site(g)] +
+        " · " +
+        Math.min(g.max - g.turn + 1, g.turn % 2 ? 2 : 1) +
+        " rod.";
+}
+function street() {
+  const p = g.people[me],
+    ops = streetOptions(g, me),
+    locked = p.plan || g.end;
+  function option(k) {
+    let [name, cost, note, blocked] = ops[k];
+    return btn(
+      "act-" + k,
+      (k >= 13 ? portraitStaff(k - 13) : "") +
+        "<b>" +
+        name +
+        " · " +
+        (cost ? cost + " ¢" : "grátis") +
+        "</b>" +
+        (k > 0 && k < 10 ? "" : note) +
+        (k >= 13 && p.team.includes(k) ? " • Na equipe" : ""),
+      action === k ? "active" : "",
+      blocked || locked || cost > p.coins ? "disabled" : "",
+    );
+  }
+  dlg.classList.add("street");
+  modal(
+    "Rua / " + zones[p.pos] + " · " + p.coins + " ¢",
+    "<p>Escolha uma operação junto com suas duas cartas. Ela só acontece ao transmitir. Todos recebem 1 ¢ no fim da rodada.</p>" +
+      '<div class="brief"><b>$ ' +
+      jobLabel() +
+      "</b> Leve a equipe até o serviço e domine o distrito na mesma rodada para receber " +
+      gigDesc(g) +
+      ". Cada oferta só paga uma vez.</div>" +
+      '<h3>Deslocar • +2 de influência na chegada</h3><div class="dest">' +
+      zones
+        .map((z, i) =>
+          i === p.pos ? "<b>Você • " + z + "</b>" : option(i + 1),
+        )
+        .join("") +
+      "</div>" +
+      "<h3>Base / Fita " +
+      p.tape +
+      ' de 3</h3><div class="choices">' +
+      [0, 10, 11, 12].map(option).join("") +
+      "</div><p>Grave no local da equipe. Uma, duas ou três gravações rendem 2, 5 ou 9 pontos ao sacar. Se tentar gravar e perder o distrito, a fita some.</p>" +
+      "<h3>Recrutar • " +
+      p.team.length +
+      ' / 2</h3><p>O efeito já vale nesta rodada e dura até o fim da partida.</p><div class="choices">' +
+      staff.map((_, j) => option(13 + j)).join("") +
+      "</div>",
+  );
+}
+function portraitStaff(k) {
+  return pic(staff[k][2], "hire");
+}
+function markers(z) {
+  if (g.people[me].pos == null) return "";
+  return (
+    '<div class="pins">' +
+    (!g.taken && site(g) === z ? "<b>$</b>" : "") +
+    g.people
+      .map(
+        (p, i) =>
+          '<span style="color:' +
+          colors[p.c] +
+          '">' +
+          (p.pos === z ? "●" : "") +
+          (p.towers.includes(z) ? "▲" : "") +
+          "</span>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function streetBar(p) {
+  if (p.pos == null) return "";
+  return (
+    '<section class="streetBar">' +
+    btn(
+      "street",
+      "Rua • " + p.coins + " ¢ &nbsp; / &nbsp; " + opName(g, me, action) + " ›",
+    ) +
+    "<span>● " +
+    zones[p.pos] +
+    " &nbsp; ▲ " +
+    p.towers.length +
+    " &nbsp; Fita " +
+    p.tape +
+    "/3</span>" +
+    btn("street", "$ " + jobLabel()) +
+    btn(
+      "preview",
+      "Previsão ›",
+      "",
+      moves.length === 2 && !g.end ? "" : "disabled",
+    ) +
+    "</section>" +
+    (g.story
+      ? '<div class="task">' +
+        objective(g) +
+        " " +
+        btn("tip", "Dica") +
+        "</div>"
+      : "")
+  );
+}
+const playerName = (i) => (i === -1 ? "Livre" : esc(g.people[i].name));
+function preview() {
+  if (moves.length !== 2) return;
+  const { rows, s, e } = projection(g, me, { moves, boost, op: action });
+  modal(
+    "Previsão • +" + s.gain + " pontos",
+    "<p>Simulação só das suas ações. As ordens rivais, proteções e disputas podem mudar o resultado.</p>" +
+      tag(opName(g, me, action)) +
+      "<p>" +
+      s.owned +
+      " distritos · rotas +" +
+      s.route +
+      " · destaque +" +
+      s.spotlight +
+      " · extras +" +
+      s.extra +
+      " · rua +" +
+      s.street +
+      " · contrato +" +
+      s.contract +
+      "</p>" +
+      rows
+        .map((r, z) =>
+          r.some((v, i) => v !== g.grid[z][i]) || e.safe[z]
+            ? '<div class="row"><b>' +
+              zones[z] +
+              "</b> Seu sinal " +
+              g.grid[z][me] +
+              " → " +
+              r[me] +
+              (e.safe[z] ? " • protegido" : "") +
+              "<br>Controle previsto • " +
+              playerName(owner(r)) +
+              "</div>"
+            : "",
+        )
+        .join("") +
+      btn("close", "Voltar ao plano", "primary"),
+  );
+}
+function audit(l) {
+  if (!l.before) return "";
+  const changes = l.controls
+    .map((j, z) => {
+      const old = owner(l.before[z]);
+      let lines = l.before[z]
+        .map((n, i) => {
+          const [plus, safe, , , sac] = l.signals[i],
+            after = l.after[z][i];
+          let factors = [];
+          if (plus[z]) factors.push("+" + plus[z] + " da equipe");
+          if (sac >= 0 && near(sac).includes(z)) factors.push("−1 Supernova");
+          l.signals.forEach((q, k) => {
+            const hit = q[2][z] + (q[3] === z ? Math.ceil(n / 2) : 0);
+            if (i !== k && hit)
+              factors.push(
+                (safe[z] ? "bloqueou " : "−") + hit + " de " + playerName(k),
+              );
+          });
+          return factors.length
+            ? '<p><b style="color:' +
+                colors[g.people[i].c] +
+                '">' +
+                playerName(i) +
+                " • " +
+                n +
+                " → " +
+                after +
+                "</b><br>" +
+                factors.join(" · ") +
+                "</p>"
+            : "";
+        })
+        .join("");
+      return lines
+        ? "<details><summary>" +
+            zones[z] +
+            " · " +
+            (old === j
+              ? "manteve " + playerName(j)
+              : playerName(old) + " → " + playerName(j)) +
+            " (" +
+            l.after[z].join(" / ") +
+            ")</summary>" +
+            lines +
+            "</details>"
+        : "";
+    })
+    .join("");
+  return (
+    '<div class="audit">' +
+    tag("Controle na pontuação • toque para ver o cálculo") +
+    changes +
+    (l.turn < g.max &&
+    !(g.end && g.turn === l.turn) &&
+    (g.mode === 3 || g.level === 4)
+      ? "<p>" + zones[l.hot] + " perdeu o sinal após pontuar.</p>"
+      : "") +
+    (l.turn < g.max && !(g.end && g.turn === l.turn) && l.event === 4
+      ? "<p>Temporal • −1 de cada sinal depois de pontuar.</p>"
+      : "") +
+    "</div>"
+  );
+}
+
 function reset() {
+  action = 0;
   moves = [];
   boost = false;
   sel = -1;
@@ -579,6 +918,7 @@ async function net(op, extra = {}) {
     if (g?.people[me].plan) {
       moves = g.people[me].plan.moves.slice();
       boost = g.people[me].plan.boost;
+      action = g.people[me].plan.op ?? 0;
     }
     draw();
     if (g && past && !past.end && g.logs.length > past.logs.length) reveal();
@@ -618,7 +958,9 @@ function district(row, z) {
       (g.people[me].contract?.includes(z) ? '<i class="flag">◆</i>' : "") +
       "<span>" +
       moves.map((m, i) => (m[1] === z ? " ①②"[i + 1] : "")).join("") +
-      "</span></div><strong>" +
+      "</span></div>" +
+      markers(z) +
+      "<strong>" +
       zones[z] +
       '</strong><div class="values">' +
       row
@@ -679,6 +1021,7 @@ function board() {
           : ""),
       "event",
     ) +
+    streetBar(p) +
     '<div class="table"><aside><h3>Placar</h3><div class="ranking">' +
     g.people
       .map(
@@ -703,7 +1046,9 @@ function board() {
       ? modeInfo[g.mode]
       : room
         ? "Some mais pontos até o fim da rodada 8."
-        : chapters[g.level][2]) +
+        : g.story
+          ? tips[g.level]
+          : chapters[g.level][2]) +
     "</p>" +
     tag("DESTAQUE") +
     "<p>" +
@@ -756,18 +1101,20 @@ function board() {
       "boost " + (boost ? "active" : ""),
       lock || p.used ? "disabled" : "",
     ) +
-    (g.offer
-      ? btn("upgrade", "Escolher módulo", "primary")
-      : g.end
-        ? btn("end", "Resultado", "primary")
-        : p.plan
-          ? btn("cancel", "Editar plano", "wide")
-          : btn(
-              "send",
-              "Transmitir ›",
-              "primary",
-              moves.length === 2 && power() >= 0 ? "" : "disabled",
-            )) +
+    (g.story?.pending
+      ? btn("comic", "Continuar história", "primary")
+      : g.offer
+        ? btn("upgrade", "Escolher módulo", "primary")
+        : g.end
+          ? btn("end", "Resultado", "primary")
+          : p.plan
+            ? btn("cancel", "Editar plano", "wide")
+            : btn(
+                "send",
+                "Transmitir ›",
+                "primary",
+                moves.length === 2 && power() >= 0 ? "" : "disabled",
+              )) +
     '</aside></div><div class="hand">' +
     p.hand
       .map((k) =>
@@ -803,6 +1150,24 @@ function report(l) {
     " • " +
     zones[l.hot] +
     "</h3>" +
+    (l.details[me].action
+      ? '<div class="brief"><b>Você ganhou ' +
+        l.details[me].gain +
+        " pontos.</b> " +
+        l.details[me].owned +
+        " por território, " +
+        l.details[me].route +
+        " por rotas, " +
+        l.details[me].spotlight +
+        " por destaque, " +
+        l.details[me].street +
+        " na rua, " +
+        l.details[me].extra +
+        " extras e " +
+        l.details[me].contract +
+        " de contrato.</div>"
+      : "") +
+    audit(l) +
     l.details
       .map(
         (d, i) =>
@@ -812,6 +1177,19 @@ function report(l) {
           esc(g.people[i].name) +
           (d.boost ? " ◇" : "") +
           "</b><br>" +
+          (d.action
+            ? "<b>" +
+              d.action +
+              "</b> · +" +
+              d.earned +
+              " ¢ / −" +
+              d.price +
+              " ¢" +
+              (d.job ? " · serviço +" + d.service : "") +
+              (d.cash ? " · fita +" + d.cash : "") +
+              (d.radio ? " · locutor +1" : "") +
+              "<br>"
+            : "") +
           d.moves.map(([k, z]) => cards[k][0] + " → " + zones[z]).join("<br>") +
           "<br>" +
           tag(
@@ -873,12 +1251,20 @@ async function reveal() {
     "Sinais revelados",
     report(g.logs[0]) +
       btn(
-        g.offer ? "upgrade" : g.end ? "end" : "close",
-        g.offer
-          ? "Escolher módulo ›"
-          : g.end
-            ? "Ver resultado"
-            : "Próxima rodada ›",
+        g.story?.pending
+          ? "comic"
+          : g.offer
+            ? "upgrade"
+            : g.end
+              ? "end"
+              : "close",
+        g.story?.pending
+          ? "Continuar história ›"
+          : g.offer
+            ? "Escolher módulo ›"
+            : g.end
+              ? "Ver resultado"
+              : "Próxima rodada ›",
         "primary",
       ),
   );
@@ -887,8 +1273,17 @@ function end() {
   const won = room ? g.end.includes(me) : g.win;
   if (won) sound.sound("win");
   modal(
-    won ? (g.end.length > 1 ? "Vitória dividida" : "Vitória") : "Sinal perdido",
-    "<p>Liderança • " +
+    g.story && g.level < 5
+      ? won
+        ? "Missão cumprida"
+        : "Missão incompleta"
+      : won
+        ? g.end.length > 1
+          ? "Vitória dividida"
+          : "Vitória"
+        : "Sinal perdido",
+    (g.story ? closing() : "") +
+      "<p>Liderança • " +
       g.end.map((i) => esc(g.people[i].name)).join(" + ") +
       "</p>" +
       (g.people[me].contract
@@ -906,8 +1301,8 @@ function end() {
             )
             .join("")
         : "") +
-      (g.level >= 0 ? "<p>" + chapters[g.level][2] + "</p>" : "") +
-      (won && !room && g.level === 5
+      (!g.story && g.level >= 0 ? "<p>" + chapters[g.level][2] + "</p>" : "") +
+      (won && !room && !g.story && g.level === 5
         ? "<p>Ao amanhecer, milhões de nomes voltam à rede. Nos telhados, os rádios tocam a mesma música. Pela primeira vez, a cidade se lembra.</p>"
         : "") +
       (g.level === -2
@@ -932,6 +1327,7 @@ function save() {
     return;
   }
   if (g.win) {
+    if (g.story) ls["route" + g.level] = JSON.stringify(g.story.path);
     ls["pass" + g.level] = 1;
     ls.pUnlock = Math.max(+(ls.pUnlock || 0), Math.min(5, g.level + 1));
   }
@@ -943,17 +1339,31 @@ function solo() {
   g = start([{ name: crews[hero][0], c: hero, build: selected() }], level);
   me = 0;
   page = "board";
+  g.story = {
+    path: JSON.parse(ls["route" + (level - 1)] || "[]"),
+    pending: true,
+  };
+  if (g.story.path.length) {
+    if (g.story.path.at(-1) === 0) g.people[0].power = 7;
+    else g.people[0].coins += 2;
+  }
+  if (level < 5) g.people.forEach((p) => (p.contract = null));
+  if (level === 2) g.mode = 1;
+  if (level === 3) g.people[0].tape = 1;
   save();
   draw();
+  comic();
 }
 function send() {
+  if (g.story?.pending) return comic();
   if (g.offer) return improve();
   if (moves.length !== 2 || power() < 0) return;
-  const a = { moves, boost, turn: g.turn };
+  const a = { moves, boost, turn: g.turn, street: action };
   if (room) return net("plan", a);
   validate(g, 0, a);
   for (let i = 1; i < g.people.length; i++) ai(g, i);
   resolve(g);
+  if (g.story && g.turn === 4 && !g.end) g.story.pending = true;
   save();
   reset();
   draw();
@@ -963,7 +1373,7 @@ function send() {
 function help() {
   modal(
     "Como jogar",
-    "<h3>01 / Planeje em segredo</h3><p>Escolha duas cartas diferentes, uma por vez. Toque na carta e depois na foto do distrito. Pode usar as duas no mesmo lugar. Toque na ordem para desfazer. Transmita quando estiver pronto.</p><h3>02 / Dispute o sinal</h3><p>Cada número é a influência de alguém, na ordem e cor do placar. O maior número controla o distrito. Empate deixa o lugar neutro. A influência permanece, até 12 por pessoa. Vizinhos só contam na horizontal e vertical.</p><h3>03 / Pontue toda rodada</h3><p>Cada distrito controlado rende 1 ponto. O destaque rende mais 2. Cada linha ou coluna completa soma mais 3, salvo regra da missão. Quem somar mais pontos vence. Empates dividem a vitória.</p><h3>04 / Use seu agente</h3><p>A habilidade especial é opcional e só vale uma vez na partida. As cartas consideram o mapa no início da rodada. Ganhos e perdas se somam antes dos limites. Firewall bloqueia as perdas causadas por rivais naquele alvo. Eventos e módulos alteram essas regras. Os dois losangos amarelos do contrato indicam os distritos que você deve dominar no fim para ganhar 5 pontos. Toque em Rede para consultar os efeitos. Na campanha e no sandbox você escolhe um módulo depois das rodadas 2, 5 e 9 se houver uma próxima rodada. No versus vale só o módulo inicial.</p><p>Receba 5 de energia por rodada e guarde sobras até o limite de 7 no total. Cartas usadas dão espaço a duas novas. Na campanha, o jogo salva neste navegador a cada rodada.</p>" +
+    "<h3>Comece aqui</h3><p>1. Confira o objetivo e o evento. 2. Escolha uma operação em Rua ou mantenha Fazer caixa. 3. Toque em uma carta, depois no distrito. Repita com outra carta. 4. Veja a Previsão e transmita.</p><p>● Equipe · ▲ Antena · $ Serviço · ★ Destaque · ◆ Contrato pessoal. Cada cor corresponde ao placar. Mover a equipe acrescenta 2 ao destino. O maior sinal controla o local, até o limite de 12. Empate deixa o distrito livre.</p><p>As quatro primeiras missões terminam a partir da rodada 4 se o objetivo já tiver sido atingido. Na campanha, as cinco primeiras missões têm objetivos próprios, mesmo se um rival fizer mais pontos. No capítulo final, no versus e no sandbox, vença no placar. Abra o histórico e toque em um distrito para conferir as contas.</p><h3>01 / Planeje em segredo</h3><p>Escolha duas cartas diferentes, uma por vez. Toque na carta e depois na foto do distrito. Pode usar as duas no mesmo lugar. Toque na ordem para desfazer. Transmita quando estiver pronto.</p><h3>02 / Dispute o sinal</h3><p>Cada número é a influência de alguém, na ordem e cor do placar. O maior número controla o distrito. Empate deixa o lugar neutro. A influência permanece, até 12 por pessoa. Vizinhos só contam na horizontal e vertical.</p><h3>03 / Pontue toda rodada</h3><p>Cada distrito controlado rende 1 ponto. O destaque rende mais 2. Cada linha ou coluna completa soma mais 3, salvo regra da missão. Quem somar mais pontos vence. Empates dividem a vitória.</p><h3>04 / Use seu agente</h3><p>A habilidade especial é opcional e só vale uma vez na partida. As cartas consideram o mapa no início da rodada. Ganhos e perdas se somam antes dos limites. Firewall bloqueia as perdas causadas por rivais naquele alvo. Eventos e módulos alteram essas regras. Os dois losangos amarelos do contrato indicam os distritos que você deve dominar no fim para ganhar 5 pontos. Toque em Rede para consultar os efeitos. Na campanha e no sandbox você escolhe um módulo depois das rodadas 2, 5 e 9 se houver uma próxima rodada. No versus vale só o módulo inicial.</p><p>Receba 5 de energia por rodada e guarde sobras até o limite de 7 no total. Cartas usadas dão espaço a duas novas. Na campanha, o jogo salva neste navegador a cada rodada.</p>" +
       btn("close", "Entendi", "primary"),
   );
 }
@@ -1037,6 +1447,30 @@ document.onclick = async (e) => {
   )
     dlg.close();
   switch (op) {
+    case "act":
+      if (g.people[me].plan || g.end) return;
+      action = n;
+      dlg.close();
+      break;
+    case "tip":
+      return modal(
+        "Objetivo",
+        "<p>" + objective(g) + "</p><p>" + tips[g.level] + "</p>",
+      );
+    case "street":
+      return street();
+    case "preview":
+      return preview();
+    case "comic":
+      return comic();
+    case "decide":
+      if (!g.story?.pending) return;
+      decision(g, n);
+      dlg.close();
+      save();
+      reset();
+      draw();
+      return;
     case "sound":
       return audioMenu();
     case "music":
@@ -1149,7 +1583,8 @@ document.onclick = async (e) => {
       reset();
       g = JSON.parse(ls.pSave);
       level = g.level;
-      if (g.offer) improve();
+      if (g.story?.pending) comic();
+      else if (g.offer) improve();
       hero = g.people[0].c;
       me = 0;
       page = "board";
@@ -1231,7 +1666,22 @@ document.onclick = async (e) => {
                 g.grid[n][i] +
                 "</strong></div>",
             )
-            .join("") + "<p>Selecione uma carta antes de marcar o alvo.</p>",
+            .join("") +
+            (g.people[me].pos == null
+              ? ""
+              : "<p>" +
+                g.people
+                  .filter((p) => p.pos === n)
+                  .map((p) => "● " + esc(p.name))
+                  .concat(
+                    g.people
+                      .filter((p) => p.towers.includes(n))
+                      .map((p) => "▲ " + esc(p.name)),
+                  )
+                  .join(" · ") +
+                "</p>" +
+                btn("street", "Abrir operações de rua", "wide")) +
+            "<p>Selecione uma carta antes de marcar o alvo.</p>",
         );
       break;
     case "send":
