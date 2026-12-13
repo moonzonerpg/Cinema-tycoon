@@ -1,4 +1,12 @@
 import {
+  places,
+  storyStops,
+  jobsMap,
+  lengthFor,
+  configure,
+  progress,
+} from "./cidade.js";
+import {
   cards,
   kit,
   mods,
@@ -1175,46 +1183,267 @@ function choose() {
     "</p>"
   );
 }
+let hood = Number(ls.pBairro ?? storyStops[level]),
+  locationView = "map";
+const done = (k) => wallet.trips?.includes(k);
+function metro() {
+  const lines = [
+    [0, 1, 2, 5, 8],
+    [0, 3, 6, 7, 8],
+    [1, 4, 7],
+    [3, 4, 5],
+    [6, 4, 2],
+  ];
+  const tracks = lines
+    .map(
+      (route, i) =>
+        '<polyline points="' +
+        route.map((k) => places[k][0] * 8 + "," + places[k][1] * 5).join(" ") +
+        '" stroke="' +
+        ["#f4ff57", "#43efff", "#ff5079", "#b5a7ff", "#2f94d7"][i] +
+        '"/>',
+    )
+    .join("");
+  return (
+    '<div class="atlas"><svg viewBox="0 0 800 500" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="quad" width="68" height="50" patternTransform="rotate(-23)" patternUnits="userSpaceOnUse"><path fill="none" stroke="#6587a3" stroke-width="1" d="M1 1H67V49H1Z M23 0V50M43 0V50M0 24H68"/></pattern></defs><rect width="800" height="500" fill="url(#quad)" opacity=".33"/><path d="M-10 142Q100 205 255 178T520 157T840 88 M255 178Q335 300 98 505" fill="none" stroke="#124569" stroke-width="19"/><g fill="none" stroke-width="3" opacity=".8">' +
+    tracks +
+    "</g></svg>" +
+    places
+      .map(([x, y, img], i) => {
+        let complete = done(i * 2) && done(i * 2 + 1),
+          active = ls["pTrip" + 2 * i] || ls["pTrip" + (2 * i + 1)];
+        return btn(
+          "hood-" + i,
+          pic(img) +
+            "<b>" +
+            zones[i] +
+            "</b><i>" +
+            (i === storyStops[Number(ls.pUnlock || 0)] ? "★ " : "") +
+            (active
+              ? "▶"
+              : complete
+                ? "✓"
+                : done(i * 2) || done(i * 2 + 1)
+                  ? "1"
+                  : "2") +
+            "</i>",
+          "marker " + (i === hood ? "here " : "") + (complete ? "cleared" : ""),
+          'style="left:' + x + "%;top:" + y + '%"',
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
 function story() {
-  let c = chapters[level];
+  const k = hood * 2,
+    seen = ls["seen" + hood],
+    [, , photo, place, clue] = places[hood];
+  const list = chapters
+    .map(([title], i) =>
+      storyStops[i] !== hood
+        ? ""
+        : btn(
+            "chapter-" + i,
+            "★ " +
+              title +
+              (ls["pass" + i]
+                ? " ✓"
+                : i > +(ls.pUnlock || 0)
+                  ? " • bloqueado"
+                  : " ›"),
+            "wide",
+            i > +(ls.pUnlock || 0) ? "disabled" : "",
+          ),
+    )
+    .join("");
+  const row = (id) =>
+    btn(
+      "gig-" + id,
+      "<b>" +
+        jobsMap[id][0] +
+        "</b><span>" +
+        (ls["pTrip" + id]
+          ? "Continuar ›"
+          : done(id)
+            ? "Concluída ✓"
+            : lengthFor(id) + " rodadas ›") +
+        "</span>",
+      "gig",
+    );
+  const chapter = Number(ls.pUnlock || 0);
+  let info =
+    '<div class="poster" style="background-image:linear-gradient(transparent,#060c16),url(img/' +
+    photo +
+    '.webp)"><h2>' +
+    zones[hood] +
+    "</h2></div><p>" +
+    clue +
+    "</p>" +
+    tag("Missões do bairro") +
+    row(k) +
+    (seen
+      ? row(k + 1)
+      : btn("explore", "Explorar • " + place + " ›", "wide find")) +
+    (list ? "<p>" + tag("História principal") + "</p>" + list : "");
+  if (locationView === "main") {
+    info =
+      tag("História / 0" + (level + 1)) +
+      "<h2>" +
+      chapters[level][0] +
+      "</h2><p>" +
+      book[level][0][0][2] +
+      "</p><p>" +
+      objectives[level] +
+      "</p>" +
+      side(level) +
+      (ls.pSave && JSON.parse(ls.pSave).level === level
+        ? btn("load", "Retomar capítulo ›", "primary") +
+          btn("begin", "Recomeçar capítulo", "wide")
+        : btn("begin", "Iniciar missão ›", "primary")) +
+      btn("backmap", "Voltar ao bairro", "wide");
+  }
   main.innerHTML =
     '<section class="shell">' +
     top() +
-    '<div class="section">' +
-    tag("CAMPANHA SOLO / ARCO 01") +
-    '<h2>Vozes da madrugada</h2><div class="story"><aside>' +
-    chapters
-      .map(([t], i) =>
-        btn(
-          "level-" + i,
-          "0" +
-            (i + 1) +
-            " &nbsp; " +
-            t +
-            (i > +(ls.pUnlock || 0) ? " ⊘" : ls["pass" + i] ? " ✓" : ""),
-          level === i ? "active" : "",
-          i > +(ls.pUnlock || 0) ? "disabled" : "",
-        ),
-      )
-      .join("") +
-    '</aside><section><div class="poster" style="background-image:linear-gradient(transparent,#080c17),url(img/' +
-    [16, 25, 2, 7, 26, 3][level] +
-    '.webp)"><h2>' +
-    c[0] +
-    "</h2></div><p>" +
-    book[level][0][0][2] +
-    "</p>" +
-    tag(c[3] + " RODADAS / " + c[4] + " RIVAIS") +
-    "<p>" +
-    objectives[level] +
-    "</p>" +
+    '<div class="world"><div class="headline"><h2>Vozes da madrugada</h2>' +
+    btn("base", "Base da rádio • " + wallet.stars) +
+    " " +
+    btn("journal", "Diário • " + (wallet.trips?.length || 0) + "/18") +
+    '</div><div class="worldCols"><div><div class="maplead">' +
+    tag("São Paulo / Viagem livre") +
+    "<span>Selecione um distrito</span></div>" +
+    metro() +
+    '<div class="maplead"><span>★ História &nbsp; • &nbsp; Número de missões restantes</span><span>✓ Bairro concluído</span></div>' +
+    btn(
+      "chapter-" + chapter,
+      "★ " +
+        (ls.pass5 ? "Revisitar" : "Seguir história") +
+        " • " +
+        chapters[chapter][0] +
+        " ›",
+      "primary",
+    ) +
+    (ls.pSave ? btn("load", "Retomar capítulo salvo ›", "wide") : "") +
+    '</div><section class="district" id="local">' +
+    info +
+    "<details><summary>Equipe • " +
+    crews[hero][0] +
+    " / Trocar</summary>" +
     choose() +
     buildBtn() +
-    side(level) +
-    btn("base", "Base da rádio • " + wallet.stars + " melhorias", "wide") +
-    btn("begin", "Iniciar missão ›", "primary") +
-    "</section></div></div></section>";
+    "</details></section></div></div></section>";
 }
+function jump() {
+  draw();
+  if (matchMedia("(max-width:780px)").matches)
+    $("#local").scrollIntoView({ block: "start" });
+}
+function cityBack(z) {
+  dlg.close();
+  reset();
+  g = null;
+  me = 0;
+  wallet = readProfile();
+  locationView = "map";
+  ls.pBairro = hood = z;
+  page = "story";
+  draw();
+  window.scrollTo(0, 0);
+}
+function journal() {
+  modal(
+    "Diário da cidade",
+    "<p>Explore os pontos de interesse para revelar serviços. Cada serviço salva a última rodada resolvida neste navegador. Completar o par de um bairro rende um giro extra.</p>" +
+      places
+        .map(
+          ([, , , place], z) =>
+            "<h3>" +
+            zones[z] +
+            "</h3>" +
+            [z * 2, z * 2 + 1]
+              .map((id) =>
+                btn(
+                  "visit-" + id,
+                  ls["pTrip" + id]
+                    ? "▶ Continuar • " + jobsMap[id][0]
+                    : done(id)
+                      ? "✓ " + jobsMap[id][0]
+                      : id % 2 && !ls["seen" + z]
+                        ? "Explorar • " + place
+                        : jobsMap[id][0] + " ›",
+                  "wide",
+                ),
+              )
+              .join(""),
+        )
+        .join(""),
+  );
+}
+function gigInfo(id) {
+  const [title, line, goal, finish] = jobsMap[id],
+    zone = Math.floor(id / 2);
+  modal(
+    title,
+    tag(
+      zones[zone] +
+        " • " +
+        lengthFor(id) +
+        " rodadas • " +
+        (id % 2 ? "2 rivais" : "1 rival"),
+    ) +
+      "<p>" +
+      line +
+      '</p><div class="brief">' +
+      goal +
+      "</div><p>" +
+      (done(id)
+        ? finish + " • Repetição sem prêmio."
+        : "Primeira vitória • 40 pontos e 1 melhoria. Complete o bairro para ganhar um giro.") +
+      "</p><p>Equipe • " +
+      crews[
+        ls["pTrip" + id] ? JSON.parse(ls["pTrip" + id]).people[0].c : hero
+      ][0] +
+      ". O objetivo vale mais que o placar.</p>" +
+      btn(
+        "trip-" + id,
+        ls["pTrip" + id]
+          ? "Continuar serviço ›"
+          : done(id)
+            ? "Jogar de novo ›"
+            : "Aceitar serviço ›",
+        "primary",
+      ),
+  );
+}
+function launchTrip(id) {
+  dlg.close();
+  reset();
+  me = 0;
+  page = "board";
+  hood = Math.floor(id / 2);
+  ls.pBairro = hood;
+  if (ls["pTrip" + id]) g = JSON.parse(ls["pTrip" + id]);
+  else {
+    g = configure(
+      start(
+        [{ name: crews[hero][0], c: hero, build: selected() }],
+        id % 2 ? 2 : 0,
+      ),
+      id,
+    );
+    prepare(wallet, g);
+    save();
+  }
+  draw();
+  window.scrollTo(0, 0);
+  if (g.offer) improve();
+}
+function tripLabel() {
+  const [value, total] = progress(g);
+  return jobsMap[g.trip][2] + " • " + Math.min(total, value) + "/" + total;
+}
+
 function online() {
   main.innerHTML =
     '<section class="shell">' +
@@ -1464,14 +1693,21 @@ function streetBar(p) {
       moves.length === 2 && !g.end ? "" : "disabled",
     ) +
     "</section>" +
-    (g.story
+    (g.trip != null
       ? '<div class="task">' +
-        objective(g) +
+        tripLabel() +
         " " +
-        btn("tip", "Dica") +
-        btn("side", "Secundárias") +
+        btn("city", "Mapa") +
         "</div>"
-      : "")
+      : g.story
+        ? '<div class="task">' +
+          btn("city", "Mapa") +
+          objective(g) +
+          " " +
+          btn("tip", "Dica") +
+          btn("side", "Extras do capítulo") +
+          "</div>"
+        : "")
   );
 }
 const playerName = (i) => (i === -1 ? "Livre" : esc(g.people[i].name));
@@ -1750,7 +1986,9 @@ function board() {
           ? "Sandbox / " + modes[g.mode]
           : g.lesson
             ? "Treino"
-            : "0" + (g.level + 1) + " / " + chapters[g.level]?.[0],
+            : g.trip != null
+              ? jobsMap[g.trip][0]
+              : "0" + (g.level + 1) + " / " + chapters[g.level]?.[0],
     ) +
     "<b>RODADA " +
     g.turn +
@@ -1795,15 +2033,17 @@ function board() {
     '</div><div class="mission">' +
     tag("OBJETIVO") +
     "<p>" +
-    (g.level === -2
-      ? modeInfo[g.mode]
-      : room
-        ? "Some mais pontos até o fim da rodada 8."
-        : g.story
-          ? tips[g.level]
-          : g.lesson
-            ? "Complete as instruções em amarelo."
-            : chapters[g.level]?.[2]) +
+    (g.trip != null
+      ? tripLabel()
+      : g.level === -2
+        ? modeInfo[g.mode]
+        : room
+          ? "Some mais pontos até o fim da rodada 8."
+          : g.story
+            ? tips[g.level]
+            : g.lesson
+              ? "Complete as instruções em amarelo."
+              : chapters[g.level]?.[2]) +
     "</p>" +
     tag("DESTAQUE") +
     "<p>" +
@@ -2025,6 +2265,20 @@ async function reveal() {
   );
 }
 function end() {
+  if (g.trip != null) {
+    const id = g.trip;
+    if (g.win) sound.sound("win");
+    return modal(
+      g.win ? "Serviço concluído" : "Serviço incompleto",
+      tag(jobsMap[id][0]) +
+        paid() +
+        "<p>" +
+        (g.win ? jobsMap[id][3] : tripLabel()) +
+        "</p>" +
+        btn("city", "Voltar ao mapa", "primary") +
+        btn("trip-" + id, "Rejogar", "wide"),
+    );
+  }
   const won = room ? g.end.includes(me) : g.win;
   if (won) sound.sound("win");
   modal(
@@ -2075,11 +2329,17 @@ function end() {
               won && g.level < 5 ? "Próxima missão" : "Rejogar missão",
               "primary",
             )) +
+      (g.story ? btn("city", "Explorar a cidade", "wide") : "") +
       btn("home", "Menu principal", "wide"),
   );
 }
 function save() {
   if (g.end) paid();
+  if (g.trip != null) {
+    if (g.end) ls.removeItem("pTrip" + g.trip);
+    else ls["pTrip" + g.trip] = JSON.stringify(g);
+    return;
+  }
   if (g.level === -2) {
     if (g.end) ls.removeItem("pFree");
     else ls.pFree = JSON.stringify(g);
@@ -2479,8 +2739,40 @@ document.onclick = async (e) => {
       sound.sound("ready");
       break;
     case "story":
-      page = "story";
-      break;
+      return cityBack(hood);
+    case "city":
+      return cityBack(
+        g.trip != null ? Math.floor(g.trip / 2) : storyStops[g.level],
+      );
+    case "backmap":
+      locationView = "map";
+      return jump();
+    case "chapter":
+      level = n;
+      ls.pBairro = hood = storyStops[n];
+      locationView = "main";
+      return jump();
+    case "hood":
+      ls.pBairro = hood = n;
+      locationView = "map";
+      return jump();
+    case "journal":
+      return journal();
+    case "visit":
+      dlg.close();
+      ls.pBairro = hood = Math.floor(n / 2);
+      locationView = "map";
+      jump();
+      if (n % 2 && !ls["seen" + hood]) return;
+      return gigInfo(n);
+    case "explore":
+      ls["seen" + hood] = 1;
+      draw();
+      return gigInfo(hood * 2 + 1);
+    case "gig":
+      return gigInfo(n);
+    case "trip":
+      return launchTrip(n);
     case "online":
       raidMode = false;
       page = "online";
@@ -2517,8 +2809,9 @@ document.onclick = async (e) => {
       return solo();
     case "next":
       level = g.level + 1;
-      page = "story";
-      break;
+      cityBack(storyStops[level]);
+      locationView = "main";
+      return jump();
     case "create":
     case "join":
       ls.pName = $("#name").value.trim();

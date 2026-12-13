@@ -10,15 +10,13 @@ export const gadgets = [
   ["Ampliador", "+1 de energia inicial até o máximo de 7.", 8],
 ];
 export const stock = [
-  ...cards
-    .slice(24)
-    .map(([name, , , text], i) => ({
-      name,
-      text,
-      type: "Carta",
-      cost: 100,
-      img: [23, 51, 57, 53, 17, 50, 28, 49, 46, 40, 8, 54][i],
-    })),
+  ...cards.slice(24).map(([name, , , text], i) => ({
+    name,
+    text,
+    type: "Carta",
+    cost: 100,
+    img: [23, 51, 57, 53, 17, 50, 28, 49, 46, 40, 8, 54][i],
+  })),
   ...[6, 7].map((i, j) => ({
     name: crews[i][0],
     text: crews[i][2],
@@ -151,6 +149,14 @@ export function award(p, g, me) {
   let points = won ? 65 : 0,
     tickets = won ? 1 : 0,
     stars = 0;
+  if (g.trip != null) {
+    p.trips ??= [];
+    const fresh = g.win && !p.trips.includes(g.trip);
+    points = fresh ? 40 : 0;
+    stars = fresh ? 1 : 0;
+    tickets = fresh && p.trips.includes(g.trip ^ 1) ? 1 : 0;
+    if (fresh) p.trips.push(g.trip);
+  }
   if (g.abyss) {
     points = (g.stage - 1) * 12 + g.risk * 15 + (won ? 80 : 0);
     tickets = won ? 2 : 0;

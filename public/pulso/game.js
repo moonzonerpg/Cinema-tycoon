@@ -1,3 +1,4 @@
+import { met } from "./cidade.js";
 export const zones = [
   "Jaraguá",
   "Santana",
@@ -629,18 +630,21 @@ export function resolve(g) {
     g.end = people
       .map((p, i) => (p.score === best ? i : -1))
       .filter((i) => i >= 0);
-    g.win = g.story
-      ? storyWin(g)
-      : g.end.includes(0) &&
-        (level < 0 ||
-          [
-            true,
-            controls[4] === 0,
-            !!details[0].bonus,
-            people[0].score >= 30,
-            controls[8] === 0,
-            true,
-          ][level]);
+    g.win =
+      g.trip != null
+        ? met(g)
+        : g.story
+          ? storyWin(g)
+          : g.end.includes(0) &&
+            (level < 0 ||
+              [
+                true,
+                controls[4] === 0,
+                !!details[0].bonus,
+                people[0].score >= 30,
+                controls[8] === 0,
+                true,
+              ][level]);
     return;
   }
   if (level === 4 || g.mode === 3) g.grid[hot].fill(0);

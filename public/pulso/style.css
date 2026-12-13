@@ -1870,3 +1870,175 @@ select {
     font-size: 14px;
   }
 }
+
+.world {
+  width: min(1240px, 94vw);
+  margin: auto;
+  padding: 15px 0 32px;
+}
+.headline,
+.maplead,
+.district .gig {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.headline {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.headline h2 {
+  margin: 0 auto 0 0;
+}
+.worldCols {
+  display: grid;
+  grid-template-columns: 1.7fr minmax(320px, 1fr);
+  gap: 22px;
+}
+.maplead {
+  font-size: 13px;
+  color: #bad0dc;
+  padding: 9px 0;
+}
+.worldCols > div {
+  min-width: 0;
+}
+.atlas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 8/5;
+  min-height: 380px;
+  background:
+    linear-gradient(#061321bb, #061321dc),
+    url(img/26.webp) center/cover;
+  border: 1px solid #365476;
+}
+.atlas svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.atlas .marker,
+.atlas .marker:hover {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: none;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+}
+.marker img {
+  width: 55px;
+  height: 55px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 3px #090e15,
+    0 0 0 5px #53ecff;
+  transition: 0.2s;
+}
+.marker b {
+  background: #070e1c;
+  padding: 3px 7px;
+  font: 17px display;
+  white-space: nowrap;
+  text-transform: uppercase;
+  z-index: 1;
+}
+.marker i {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  padding: 3px 6px;
+  background: #6ef5ff;
+  color: #000;
+  font: bold 13px Arial;
+  border-radius: 12px;
+}
+.marker.cleared i {
+  background: #77ffaa;
+}
+.marker.here img,
+.marker:hover img {
+  box-shadow:
+    0 0 0 3px #090e15,
+    0 0 0 6px var(--y),
+    0 0 30px #f6ff4380;
+  transform: scale(1.08);
+}
+.marker.here b,
+.marker.here i {
+  background: var(--y);
+  color: #070a12;
+}
+.district {
+  background: #080f1cef;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  scroll-margin: 8px;
+  min-width: 0;
+}
+.district .gig {
+  width: 100%;
+  text-align: left;
+  margin-top: 7px;
+}
+.gig span {
+  color: #75efff;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.district .find {
+  color: #75efff;
+  border: 1px dashed #54b5cd;
+}
+.district summary {
+  padding: 16px 0;
+  cursor: pointer;
+  color: #c2d3dd;
+}
+@media (max-width: 780px) {
+  .worldCols {
+    grid-template-columns: 100%;
+    gap: 12px;
+  }
+  .atlas {
+    min-height: 320px;
+  }
+  .marker img {
+    width: 39px;
+    height: 39px;
+  }
+  .marker b {
+    font-size: 13px;
+    padding: 3px;
+  }
+  .marker i {
+    font-size: 11px;
+  }
+  .maplead {
+    font-size: 11px;
+  }
+  .headline h2 {
+    width: 100%;
+    font-size: 32px;
+  }
+  .headline button {
+    flex: 1;
+    padding: 10px 4px;
+    font-size: 13px;
+  }
+  .district {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 780px) {
+  .world .primary {
+    font-size: 18px;
+  }
+}
