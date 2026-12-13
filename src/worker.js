@@ -1,7 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { init, command, view, configureStudio } from "./simulation.js";
 
-const VERSION = "0.8.0";
+import * as games from "./games.js";
+const VERSION = "1.0.0";
+function initialize(state) {
+  if (state.games) games.init(state);
+  else init(state);
+}
 const MAX_BODY = 16_384;
 const ACTIONS = new Set(["join", "state", "ready", "leave", "studio", "play"]);
 const DIFFICULTIES = new Set(["relaxed", "standard", "challenging"]);
@@ -51,7 +56,11 @@ function responseState(state, member) {
       studio,
     })),
     host: state.players[0]?.id,
-    sim: state.started ? view(state, member) : null,
+    sim: state.started
+      ? state.games
+        ? games.view(state, member)
+        : view(state, member)
+      : null,
     campaign: state.campaign,
   };
 }
@@ -65,7 +74,7 @@ export default {
     ) {
       return json({
         version: VERSION,
-        title: "A indústria viva",
+        title: "Pixel Empire",
         saveCompatible: true,
       });
     }
@@ -135,6 +144,7 @@ export class Room extends DurableObject {
           return json({ error: "Dificuldade inválida." }, 400);
         member = { id: token(), name, secret: token(), ready: false };
         state = {
+          games: data.games === true,
           players: [member],
           created: Date.now(),
           revision: 0,
@@ -148,6 +158,11 @@ export class Room extends DurableObject {
       } else {
         if (!state)
           return json({ error: "Sala não encontrada. Confira o código." }, 404);
+        if (!!state.games !== (data.games === true))
+          return json(
+            { error: "Abra o jogo correspondente a esta sala." },
+            409,
+          );
         if (action === "join") {
           if (!name) return json({ error: "Informe seu nome." }, 400);
           if (state.started || state.mode === "solo")
@@ -175,7 +190,7 @@ export class Room extends DurableObject {
             return json({ error: "Esta sessão não pertence à sala." }, 403);
           if (state.started) {
             const before = JSON.stringify(state);
-            init(state);
+            initialize(state);
             migrated = JSON.stringify(state) !== before;
           }
           const requestId =
@@ -231,7 +246,7 @@ export class Room extends DurableObject {
               else await tx.delete("room");
               return json({ ok: true });
             case "studio": {
-              if (!state.started)
+              if (state.games || !state.started)
                 return json({ error: "A partida ainda não começou." }, 409);
               const studio = label(data.studio, 50);
               if (!studio)
@@ -252,7 +267,10 @@ export class Room extends DurableObject {
             }
             case "play":
               try {
-                command(state, member, data);
+                if (state.games) {
+                  if (!state.started) throw Error("Aguarde o início.");
+                  games.command(state, member, data);
+                } else command(state, member, data);
               } catch (error) {
                 return json({ error: error.message }, 400);
               }
@@ -273,7 +291,7 @@ export class Room extends DurableObject {
         state.players.every((player) => player.ready)
       )
         state.started = true;
-      if (state.started) init(state);
+      if (state.started) initialize(state);
       if (action !== "state" || migrated) {
         state.revision = (state.revision || 0) + 1;
         await tx.put("room", state);
