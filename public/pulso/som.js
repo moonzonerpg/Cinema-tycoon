@@ -59,6 +59,19 @@ function tone(
 }
 export function sound(mode) {
   if (!ctx || !fx) return;
+  if (mode === "knock") {
+    [0, 0.19, 0.55].forEach((d, i) =>
+      tone(
+        240,
+        i === 2 ? 0.51 : 0.1,
+        0.19,
+        "triangle",
+        ctx.currentTime + d,
+        75,
+      ),
+    );
+    return;
+  }
   if (mode === "hit") {
     tone(160, 0.45, 0.3, "triangle", ctx.currentTime, 32);
     tone(690, 0.32, 0.07, "sine", ctx.currentTime, 150);

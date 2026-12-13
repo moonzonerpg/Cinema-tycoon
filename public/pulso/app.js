@@ -40,11 +40,22 @@ import {
   site,
   objective,
 } from "./game.js";
-import { objectives, tips, book, finale, decision } from "./vozes.js";
+import {
+  objectives,
+  tips,
+  book,
+  decision,
+  tapes,
+  reactions,
+  echoes,
+  streets,
+  pairs,
+  ending,
+  interludes,
+} from "./vozes.js";
 import * as R from "./abismo.js";
 import { origins } from "./game.js";
 import {
-  episodes,
   stock,
   looks,
   prepare,
@@ -141,6 +152,8 @@ function toast(s) {
   notice = setTimeout(() => ($("output").textContent = ""), 3200);
 }
 function modal(title, s) {
+  clearTimeout(clock);
+  dlg.classList.remove("cinema", "comic");
   dlg.innerHTML =
     "<header><h2>" +
     title +
@@ -361,7 +374,7 @@ function improve() {
       ? "Intervalo / " + chapters[g.level]?.[0]
       : "Instale um módulo",
     (g.story && g.turn === 3
-      ? '<div class="interlude">' + strip(episodes[g.level]) + "</div>"
+      ? '<div class="interlude">' + strip(interludes[g.level]) + "</div>"
       : "") +
       "<p>Escolha um bônus para o restante da partida. Os rivais também receberam melhorias.</p>" +
       g.offer
@@ -671,7 +684,7 @@ function side(l, live = false) {
   const progress = live ? tasks(g) : [];
   return (
     '<div class="side">' +
-    tag("Secundárias · 30 pts e 1 melhoria cada") +
+    tag("Desafios opcionais · 30 pts e 1 melhoria cada") +
     objectives2[l]
       .map(
         (t, i) =>
@@ -1218,14 +1231,16 @@ function metro() {
             "<b>" +
             zones[i] +
             "</b><i>" +
-            (i === storyStops[Number(ls.pUnlock || 0)] ? "★ " : "") +
+            (!ls.pass5 && i === storyStops[Number(ls.pUnlock || 0)]
+              ? "★ "
+              : "") +
             (active
-              ? "▶"
+              ? "▷"
               : complete
                 ? "✓"
                 : done(i * 2) || done(i * 2 + 1)
-                  ? "1"
-                  : "2") +
+                  ? "◆1"
+                  : "◆2") +
             "</i>",
           "marker " + (i === hood ? "here " : "") + (complete ? "cleared" : ""),
           'style="left:' + x + "%;top:" + y + '%"',
@@ -1238,25 +1253,10 @@ function metro() {
 function story() {
   const k = hood * 2,
     seen = ls["seen" + hood],
-    [, , photo, place, clue] = places[hood];
-  const list = chapters
-    .map(([title], i) =>
-      storyStops[i] !== hood
-        ? ""
-        : btn(
-            "chapter-" + i,
-            "★ " +
-              title +
-              (ls["pass" + i]
-                ? " ✓"
-                : i > +(ls.pUnlock || 0)
-                  ? " • bloqueado"
-                  : " ›"),
-            "wide",
-            i > +(ls.pUnlock || 0) ? "disabled" : "",
-          ),
-    )
-    .join("");
+    [, , photo, place, clue] = places[hood],
+    current = +(ls.pUnlock || 0),
+    saved = ls.pSave && JSON.parse(ls.pSave).level;
+  const count = chapters.filter((_, i) => ls["pass" + i]).length;
   const row = (id) =>
     btn(
       "gig-" + id,
@@ -1264,68 +1264,136 @@ function story() {
         jobsMap[id][0] +
         "</b><span>" +
         (ls["pTrip" + id]
-          ? "Continuar ›"
+          ? "▷ Retomar"
           : done(id)
-            ? "Concluída ✓"
+            ? "✓ Concluída"
             : lengthFor(id) + " rodadas ›") +
         "</span>",
-      "gig",
+      "gig " + (done(id) ? "got" : ""),
     );
-  const chapter = Number(ls.pUnlock || 0);
+  const local = chapters
+    .map(([name], i) =>
+      storyStops[i] !== hood
+        ? ""
+        : btn(
+            "chapter-" + i,
+            "★ 0" +
+              (i + 1) +
+              " · " +
+              name +
+              (i > current
+                ? " • Bloqueada"
+                : saved === i
+                  ? " • Retomar"
+                  : ls["pass" + i]
+                    ? " ✓"
+                    : " ›"),
+            "wide mainJob",
+            i > current ? "disabled" : "",
+          ),
+    )
+    .join("");
   let info =
     '<div class="poster" style="background-image:linear-gradient(transparent,#060c16),url(img/' +
     photo +
     '.webp)"><h2>' +
     zones[hood] +
-    "</h2></div><p>" +
-    clue +
-    "</p>" +
-    tag("Missões do bairro") +
+    "</h2></div>" +
+    (local ? '<h3 class="gold">★ História principal</h3>' + local : "") +
+    '<h3 class="aqua">◆ Missões secundárias · ' +
+    [k, k + 1].filter(done).length +
+    "/2</h3>" +
     row(k) +
     (seen
       ? row(k + 1)
-      : btn("explore", "Explorar • " + place + " ›", "wide find")) +
-    (list ? "<p>" + tag("História principal") + "</p>" + list : "");
-  if (locationView === "main") {
+      : "<p>" +
+        clue +
+        "</p>" +
+        btn("explore", "Explorar • " + place + " ›", "wide find")) +
+    '<p class="reward">' +
+    (done(k) && done(k + 1)
+      ? "✓ Bairro concluído · Bônus recebido"
+      : "Complete as duas para ganhar um giro.") +
+    "</p>" +
+    btn(
+      "searchtape",
+      (ls["ladoB" + hood] ? "✓ Rever fita" : "Buscar fita") +
+        " • " +
+        tapes[hood][1],
+      "wide",
+    );
+  if (locationView === "main")
     info =
-      tag("História / 0" + (level + 1)) +
+      tag("★ Principal 0" + (level + 1) + " / 06 • " + zones[hood]) +
       "<h2>" +
       chapters[level][0] +
       "</h2><p>" +
       book[level][0][0][2] +
-      "</p><p>" +
+      '</p><div class="brief"><b>Objetivo</b>' +
       objectives[level] +
-      "</p>" +
-      side(level) +
-      (ls.pSave && JSON.parse(ls.pSave).level === level
+      "</div>" +
+      (saved === level
         ? btn("load", "Retomar capítulo ›", "primary") +
           btn("begin", "Recomeçar capítulo", "wide")
-        : btn("begin", "Iniciar missão ›", "primary")) +
-      btn("backmap", "Voltar ao bairro", "wide");
-  }
+        : btn(
+            "begin",
+            ls["pass" + level] ? "Rejogar capítulo ›" : "Iniciar capítulo ›",
+            "primary",
+          )) +
+      (ls["pass" + level]
+        ? btn("archive-" + level, "Rever cenas", "wide")
+        : "") +
+      btn("backmap", "Voltar ao bairro", "wide") +
+      "<details><summary>Desafios opcionais</summary>" +
+      side(level) +
+      "</details>";
   main.innerHTML =
     '<section class="shell">' +
     top() +
     '<div class="world"><div class="headline"><h2>Vozes da madrugada</h2>' +
     btn("base", "Base da rádio • " + wallet.stars) +
-    " " +
-    btn("journal", "Diário • " + (wallet.trips?.length || 0) + "/18") +
-    '</div><div class="worldCols"><div><div class="maplead">' +
-    tag("São Paulo / Viagem livre") +
-    "<span>Selecione um distrito</span></div>" +
-    metro() +
-    '<div class="maplead"><span>★ História &nbsp; • &nbsp; Número de missões restantes</span><span>✓ Bairro concluído</span></div>' +
+    btn("journal", "Diário e cenas ›") +
+    '</div><div class="routes">' +
     btn(
-      "chapter-" + chapter,
-      "★ " +
-        (ls.pass5 ? "Revisitar" : "Seguir história") +
-        " • " +
-        chapters[chapter][0] +
-        " ›",
-      "primary",
+      "chapter-" + current,
+      "<span>★ Principal · " +
+        count +
+        "/6</span><strong>" +
+        (ls.pass5
+          ? "✓ História concluída"
+          : chapters[current][0] + " • " + zones[storyStops[current]]) +
+        " ›</strong>",
+      "pathgold",
     ) +
-    (ls.pSave ? btn("load", "Retomar capítulo salvo ›", "wide") : "") +
-    '</div><section class="district" id="local">' +
+    btn(
+      "journal",
+      "<span>◆ Secundárias · " +
+        (wallet.trips?.length || 0) +
+        "/18</span><strong>" +
+        pairs(wallet.trips) +
+        "/9 bairros concluídos ›</strong>",
+      "pathblue",
+    ) +
+    '</div><div class="worldCols"><div><div class="maplead">' +
+    tag("Selecione um distrito") +
+    "<span>São Paulo  /  2091</span></div>" +
+    metro() +
+    '<div class="maplead"><span>★ Principal &nbsp; ◆ Secundárias restantes</span><span>▷ Em curso &nbsp; ✓ Feito</span></div>' +
+    (ls.pSave
+      ? btn("load", "Retomar • " + chapters[saved][0] + " ›", "primary")
+      : "") +
+    '<div class="ribbon">' +
+    chapters
+      .map(([title], i) =>
+        btn(
+          "chapter-" + i,
+          (ls["pass" + i] ? "✓ " : "0" + (i + 1) + " ") + title,
+          ls["pass" + i] ? "complete" : i === current ? "mainJob" : "",
+          i > current ? "disabled" : "",
+        ),
+      )
+      .join("") +
+    '</div></div><section class="district" id="local">' +
     info +
     "<details><summary>Equipe • " +
     crews[hero][0] +
@@ -1334,6 +1402,7 @@ function story() {
     buildBtn() +
     "</details></section></div></div></section>";
 }
+
 function jump() {
   draw();
   if (matchMedia("(max-width:780px)").matches)
@@ -1354,7 +1423,26 @@ function cityBack(z) {
 function journal() {
   modal(
     "Diário da cidade",
-    "<p>Explore os pontos de interesse para revelar serviços. Cada serviço salva a última rodada resolvida neste navegador. Completar o par de um bairro rende um giro extra.</p>" +
+    btn("collection", "Lado B • " + foundTapes() + "/9 fitas", "wide") +
+      '<h3 class="gold">★ História principal</h3>' +
+      chapters
+        .map(
+          ([name], i) =>
+            btn(
+              "chapter-" + i,
+              (ls["pass" + i] ? "✓ " : "0" + (i + 1) + " ") +
+                name +
+                (i > +(ls.pUnlock || 0) ? " • Bloqueada" : " ›"),
+              "wide",
+              i > +(ls.pUnlock || 0) ? "disabled" : "",
+            ) +
+            (ls["pass" + i]
+              ? btn("archive-" + i, "▷ Rever cenas • " + name, "wide find")
+              : ""),
+        )
+        .join("") +
+      '<h3 class="aqua">◆ Missões secundárias</h3><p>Explore cada bairro para revelar uma segunda missão. Conclua os dois serviços em três bairros e entregue as chaves aos moradores no último capítulo para ver um final especial.</p>' +
+      tag("Bairros concluídos • " + pairs(wallet.trips) + " / 3 necessários") +
       places
         .map(
           ([, , , place], z) =>
@@ -1366,7 +1454,7 @@ function journal() {
                 btn(
                   "visit-" + id,
                   ls["pTrip" + id]
-                    ? "▶ Continuar • " + jobsMap[id][0]
+                    ? "▷ Continuar • " + jobsMap[id][0]
                     : done(id)
                       ? "✓ " + jobsMap[id][0]
                       : id % 2 && !ls["seen" + z]
@@ -1386,7 +1474,8 @@ function gigInfo(id) {
   modal(
     title,
     tag(
-      zones[zone] +
+      "◆ Secundária • " +
+        zones[zone] +
         " • " +
         lengthFor(id) +
         " rodadas • " +
@@ -1527,7 +1616,238 @@ function strip(panels) {
     "</div>"
   );
 }
+let reel, clock;
+function screen(title, frames, cta, finish) {
+  reel = { title, frames, cta, finish, auto: false };
+  frameAt(0);
+}
+function frameAt(i) {
+  clearTimeout(clock);
+  const r = reel;
+  if (i >= r.frames.length) return r.finish();
+  r.i = i;
+  const [img, speaker, text] = r.frames[i],
+    last = i === r.frames.length - 1;
+  if (!i || speaker.startsWith("91,3")) sound.sound("knock");
+  modal(
+    r.title,
+    '<section class="shot ' +
+      ([31, 33, 34, 36, 37].includes(img) ? "face" : "") +
+      '">' +
+      pic(img) +
+      '<div class="scan"></div><article aria-live="polite">' +
+      tag(speaker) +
+      "<p>" +
+      text +
+      '</p></article></section><div class="cuts">' +
+      r.frames
+        .map((_, k) => '<i class="' + (k <= i ? "lit" : "") + '"></i>')
+        .join("") +
+      '</div><div class="transport">' +
+      btn(
+        "prevframe",
+        "‹ " + (i + 1) + "/" + r.frames.length,
+        "",
+        i ? "" : "disabled",
+      ) +
+      btn("autoplay", r.auto ? "Pausar" : "Automático") +
+      (!last ? btn("skipscene", "Pular cena") : "") +
+      btn("forward", last ? r.cta : "Avançar ›", "advance") +
+      "</div>",
+  );
+  dlg.classList.add("cinema");
+  if (r.auto && !last)
+    clock = setTimeout(
+      () => {
+        if (dlg.open && dlg.querySelector(".shot")) frameAt(i + 1);
+      },
+      Math.max(5400, text.length * 69),
+    );
+}
 function comic() {
+  const l = g.level,
+    mid = g.turn > 1,
+    frames = [...book[l][mid ? 2 : 0]];
+  if (!mid && l && g.story.path.length)
+    frames.unshift([
+      places[storyStops[l]][2],
+      "Antes  /  " + chapters[l - 1][0],
+      echoes[l - 1][g.story.path.at(-1)],
+    ]);
+  if (mid)
+    frames.unshift([
+      8,
+      "Na sua transmissão",
+      "Você escolheu “" +
+        book[l][1][g.story.path.at(-1)] +
+        "”. " +
+        reactions[l][g.story.path.at(-1)],
+    ]);
+  screen("★ Principal  /  " + chapters[l][0], frames, "Decidir ›", choice);
+}
+function replay(l) {
+  const path = JSON.parse(ls["route" + l] || "[]"),
+    ch = book[l];
+  const record = JSON.parse(ls["credits" + l] || "null") || ending(l, path, []);
+  const frames = [
+    ...ch[0],
+    ...(path.length >= 2
+      ? [[8, ch[1][path.at(-2)], reactions[l][path.at(-2)]]]
+      : []),
+    ...interludes[l],
+    ...ch[2],
+    ...(path.length ? [[8, "Decisão registrada", ch[3][path.at(-1)]]] : []),
+    ...record,
+  ];
+  screen("Arquivo  /  " + chapters[l][0], frames, "Voltar ao diário", journal);
+}
+function discover() {
+  const [place, verb, photo, line] = streets[hood];
+  modal(
+    zones[hood] + " / Exploração",
+    '<div class="poster" style="background-image:linear-gradient(transparent,#060c16),url(img/' +
+      photo +
+      '.webp)"><h2>' +
+      place +
+      "</h2></div><p>" +
+      places[hood][4] +
+      "</p>" +
+      btn("investigate", verb + " ›", "primary") +
+      btn("close", "Voltar ao distrito", "wide"),
+  );
+}
+function investigate() {
+  const [place, , photo, line] = streets[hood],
+    id = hood * 2 + 1;
+  ls["seen" + hood] = 1;
+  draw();
+  screen(
+    "◆ Secundária descoberta",
+    [
+      [photo, place, line],
+      [places[hood][2], jobsMap[id][0], jobsMap[id][1]],
+    ],
+    "Ver missão ›",
+    () => gigInfo(id),
+  );
+}
+function stamp() {
+  const primary = !!g.story;
+  return (
+    '<div class="stamp ' +
+    (g.win ? "passed" : "") +
+    '">' +
+    tag(
+      primary
+        ? "★ Principal • 0" + (g.level + 1) + " / 06"
+        : "◆ Secundária • " + zones[Math.floor(g.trip / 2)],
+    ) +
+    "<h2>" +
+    (g.win
+      ? primary && g.level === 5
+        ? "✓ Campanha concluída"
+        : "✓ Missão concluída"
+      : "Missão incompleta") +
+    "</h2><strong>" +
+    (primary ? chapters[g.level][0] : jobsMap[g.trip][0]) +
+    "</strong></div>"
+  );
+}
+function storyResult() {
+  const l = g.level,
+    final = l === 5,
+    win = g.win;
+  const frames = win
+    ? JSON.parse(ls["credits" + l] || "null") ||
+      ending(l, g.story.path, wallet.trips)
+    : [[1, "Sinal interrompido", book[l][5]]];
+  const summary = () =>
+    modal(
+      win ? "Transmissão encerrada" : "Tente outra vez",
+      stamp() +
+        paid() +
+        "<p>" +
+        (win
+          ? final
+            ? frames[1][1] + " • " + frames.at(-1)[2]
+            : "Liberada • " +
+              chapters[l + 1][0] +
+              " em " +
+              zones[storyStops[l + 1]]
+          : tips[l]) +
+        "</p>" +
+        (win
+          ? final
+            ? btn("city", "Continuar explorando ›", "primary")
+            : btn("next", "Próximo capítulo ›", "primary")
+          : btn("retry", "Tentar novamente ›", "primary")) +
+        (!final || !win ? btn("city", "Explorar a cidade", "wide") : "") +
+        btn("screenend", "Rever cena", "wide") +
+        side(l, true) +
+        btn("home", "Menu principal", "wide"),
+    );
+  screen(
+    win
+      ? final
+        ? "✓ Campanha concluída"
+        : "✓ Principal concluída"
+      : "Missão incompleta",
+    frames,
+    "Resultado ›",
+    summary,
+  );
+}
+
+const foundTapes = () => tapes.filter((_, i) => ls["ladoB" + i]).length;
+function searchTape() {
+  const [img, place, a, b] = tapes[hood];
+  if (ls["ladoB" + hood]) return playTape(hood);
+  modal(
+    place,
+    '<div class="poster" style="background-image:url(img/' +
+      img +
+      '.webp)"></div><p>A professora Lídia deixou uma gravação aqui. Procure um objeto ligado ao céu, à fotografia ou ao pai dela.</p>' +
+      [a, b].map((name, i) => btn("checktape-" + i, name, "wide")).join("") +
+      '<p id="response" role="status"></p>',
+  );
+}
+function playTape(i) {
+  const [img, place, , , line] = tapes[i];
+  screen(
+    "Lado B  /  Fita 0" + (i + 1),
+    [[img, place, line]],
+    foundTapes() === 9 ? "Ouvir tudo ›" : "Ver coleção",
+    collection,
+  );
+}
+function collection() {
+  const frames = tapes
+    .filter((_, i) => ls["ladoB" + i])
+    .map(([img, place, , , line]) => [img, place, line]);
+  if (frames.length === 9)
+    return screen("Lídia  /  Um domingo de céu", frames, "Voltar ao mapa", () =>
+      dlg.close(),
+    );
+  modal(
+    "Lado B • " + frames.length + " / 9",
+    "<p>Encontre as nove fitas para acompanhar a história de Lídia na ordem original.</p>" +
+      tapes
+        .map(([, place], i) =>
+          btn(
+            "listen-" + i,
+            (ls["ladoB" + i] ? "✓ Ouvir" : "Procurar") +
+              " • " +
+              zones[i] +
+              " / " +
+              place,
+            "wide",
+          ),
+        )
+        .join(""),
+  );
+}
+
+function choice() {
   const l = g.level,
     mid = g.turn > 1,
     p = g.people[0],
@@ -1554,11 +1874,11 @@ function comic() {
         ? "A rede de bairro cede a bateria • +2 de energia inicial."
         : "A central financia a operação • +2 créditos iniciais."
     : "São Paulo / 2091";
-  dlg.classList.add("comic");
+
   modal(
     "0" + (l + 1) + " / " + chapters[l][0],
     tag(past) +
-      strip(ch[mid ? 2 : 0]) +
+      btn("comic", "Rever cena", "wide") +
       '<div class="brief"><b>' +
       objectives[l] +
       "</b> " +
@@ -1569,26 +1889,14 @@ function comic() {
         .join("") +
       "</div>",
   );
+  dlg.classList.add("comic");
 }
-function closing() {
-  let [name, txt] = finale(g.story.path),
-    final = g.win && g.level === 5;
-  return (
-    strip([
-      [
-        final ? 38 : g.win ? 17 : 1,
-        final ? name : g.win ? "Sinal recebido" : "Canal interrompido",
-        book[g.level][g.win ? 4 : 5],
-      ],
-    ]) +
-    (final ? "<p>" + txt + "</p>" : "") +
-    "<p>" +
-    objective(g) +
-    "</p>"
-  );
-}
+
 dlg.addEventListener("close", () => {
-  if (!dlg.open) dlg.classList.remove("comic", "street");
+  if (!dlg.open) {
+    clearTimeout(clock);
+    dlg.classList.remove("comic", "street", "cinema");
+  }
 });
 function jobLabel() {
   return g.taken
@@ -1695,6 +2003,7 @@ function streetBar(p) {
     "</section>" +
     (g.trip != null
       ? '<div class="task">' +
+        "◆ Secundária • " +
         tripLabel() +
         " " +
         btn("city", "Mapa") +
@@ -1702,6 +2011,7 @@ function streetBar(p) {
       : g.story
         ? '<div class="task">' +
           btn("city", "Mapa") +
+          "★ Principal • " +
           objective(g) +
           " " +
           btn("tip", "Dica") +
@@ -2031,7 +2341,9 @@ function board() {
       )
       .join("") +
     '</div><div class="mission">' +
-    tag("OBJETIVO") +
+    tag(
+      g.story ? "★ PRINCIPAL" : g.trip != null ? "◆ SECUNDÁRIA" : "OBJETIVO",
+    ) +
     "<p>" +
     (g.trip != null
       ? tripLabel()
@@ -2242,6 +2554,21 @@ async function reveal() {
   animating = false;
   draw();
   sound.sound("ready");
+  if (g.end && (g.story || g.trip != null)) {
+    sound.sound(g.win ? "win" : "bad");
+    return modal(
+      "Fim da rodada",
+      stamp() +
+        btn(
+          "end",
+          g.story ? "Assistir desfecho ›" : "Ver recompensas ›",
+          "primary",
+        ) +
+        "<details><summary>Detalhes da rodada</summary>" +
+        report(g.logs[0]) +
+        "</details>",
+    );
+  }
   modal(
     "Sinais revelados",
     report(g.logs[0]) +
@@ -2265,16 +2592,22 @@ async function reveal() {
   );
 }
 function end() {
+  if (g.story) return storyResult();
   if (g.trip != null) {
     const id = g.trip;
     if (g.win) sound.sound("win");
     return modal(
       g.win ? "Serviço concluído" : "Serviço incompleto",
-      tag(jobsMap[id][0]) +
+      stamp() +
         paid() +
         "<p>" +
         (g.win ? jobsMap[id][3] : tripLabel()) +
         "</p>" +
+        (g.win && done(id ^ 1)
+          ? "<p>✓ Bairro concluído • " + zones[Math.floor(id / 2)] + "</p>"
+          : g.win
+            ? btn("pairedjob", "Explorar a outra missão ›", "wide")
+            : "") +
         btn("city", "Voltar ao mapa", "primary") +
         btn("trip-" + id, "Rejogar", "wide"),
     );
@@ -2282,17 +2615,8 @@ function end() {
   const won = room ? g.end.includes(me) : g.win;
   if (won) sound.sound("win");
   modal(
-    g.story && g.level < 5
-      ? won
-        ? "Missão cumprida"
-        : "Missão incompleta"
-      : won
-        ? g.end.length > 1
-          ? "Vitória dividida"
-          : "Vitória"
-        : "Sinal perdido",
+    won ? (g.end.length > 1 ? "Vitória dividida" : "Vitória") : "Sinal perdido",
     paid() +
-      (g.story ? closing() + side(g.level, true) : "") +
       "<p>Liderança • " +
       g.end.map((i) => esc(g.people[i].name)).join(" + ") +
       "</p>" +
@@ -2346,7 +2670,12 @@ function save() {
     return;
   }
   if (g.win) {
-    if (g.story) ls["route" + g.level] = JSON.stringify(g.story.path);
+    if (g.story) {
+      ls["route" + g.level] = JSON.stringify(g.story.path);
+      ls["credits" + g.level] = JSON.stringify(
+        ending(g.level, g.story.path, wallet.trips),
+      );
+    }
     ls["pass" + g.level] = 1;
     ls.pUnlock = Math.max(+(ls.pUnlock || 0), Math.min(5, g.level + 1));
   }
@@ -2554,7 +2883,7 @@ document.onclick = async (e) => {
       return;
     case "side":
       return modal(
-        "Missões secundárias",
+        "Desafios opcionais",
         side(g.level, true) +
           "<p>Conclua a partida para receber recompensas, mesmo se perder a missão principal.</p>",
       );
@@ -2562,6 +2891,7 @@ document.onclick = async (e) => {
       raidMode = true;
       page = "raidSetup";
       break;
+
     case "partner":
       raidMode = true;
       page = "online";
@@ -2626,6 +2956,48 @@ document.onclick = async (e) => {
       return street();
     case "preview":
       return preview();
+    case "searchtape":
+      return searchTape();
+    case "collection":
+      return collection();
+    case "listen":
+      if (ls["ladoB" + n]) return playTape(n);
+      dlg.close();
+      ls.pBairro = hood = n;
+      locationView = "map";
+      jump();
+      return searchTape();
+    case "checktape":
+      if (n !== [0, 1, 1, 0, 1, 0, 1, 0, 1][hood]) {
+        b.disabled = true;
+        $("#response").textContent = "Só estática. Tente o outro objeto.";
+        return;
+      }
+      ls["ladoB" + hood] = 1;
+      draw();
+      return playTape(hood);
+    case "pairedjob": {
+      const id = g.trip ^ 1;
+      cityBack(Math.floor(id / 2));
+      if (id % 2 && !ls["seen" + hood]) return discover();
+      return gigInfo(id);
+    }
+    case "screenend":
+      return storyResult();
+    case "archive":
+      return replay(n);
+    case "forward":
+      return frameAt(reel.i + 1);
+    case "prevframe":
+      return frameAt(reel.i - 1);
+    case "skipscene":
+      clearTimeout(clock);
+      return reel.finish();
+    case "autoplay":
+      reel.auto = !reel.auto;
+      return frameAt(reel.i);
+    case "investigate":
+      return investigate();
     case "comic":
       return comic();
     case "decide":
@@ -2748,6 +3120,7 @@ document.onclick = async (e) => {
       locationView = "map";
       return jump();
     case "chapter":
+      dlg.close();
       level = n;
       ls.pBairro = hood = storyStops[n];
       locationView = "main";
@@ -2763,12 +3136,10 @@ document.onclick = async (e) => {
       ls.pBairro = hood = Math.floor(n / 2);
       locationView = "map";
       jump();
-      if (n % 2 && !ls["seen" + hood]) return;
+      if (n % 2 && !ls["seen" + hood]) return discover();
       return gigInfo(n);
     case "explore":
-      ls["seen" + hood] = 1;
-      draw();
-      return gigInfo(hood * 2 + 1);
+      return discover();
     case "gig":
       return gigInfo(n);
     case "trip":

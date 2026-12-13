@@ -2042,3 +2042,247 @@ select {
     font-size: 18px;
   }
 }
+
+.routes,
+.ribbon,
+.transport,
+.cuts {
+  display: flex;
+  gap: 7px;
+}
+.routes button {
+  flex: 1;
+  text-align: left;
+  padding: 12px 18px;
+}
+.routes span {
+  display: block;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+.routes strong {
+  font: 23px display;
+  text-transform: uppercase;
+  color: #fff;
+}
+.pathgold,
+.mainJob,
+.gold {
+  color: var(--y);
+}
+.pathgold,
+.mainJob {
+  background: linear-gradient(112deg, #373720, #151a1f);
+  border-color: #828438;
+}
+.pathblue,
+.aqua,
+.find {
+  color: #67ecff;
+}
+.pathblue {
+  background: linear-gradient(112deg, #103446, #101820);
+  border-color: #297693;
+}
+.ribbon {
+  margin: 8px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.ribbon button {
+  padding: 9px 4px;
+  font-size: 13px;
+}
+.complete,
+.district .got,
+.district .got span {
+  color: #80fbc0;
+}
+.district h3 {
+  font-size: 21px;
+  margin: 14px 0 4px;
+}
+.reward {
+  font-size: 13px;
+  color: #acc3d4;
+}
+dialog.cinema {
+  padding: 12px;
+  width: min(935px, 96vw);
+  border-color: #4187a4;
+  background: #060b15;
+}
+.cinema header {
+  margin: 0 0 10px 6px;
+}
+.cinema h2 {
+  font-size: 25px;
+  margin: 0;
+}
+.cinema .close {
+  padding: 3px 10px;
+}
+.shot {
+  position: relative;
+  isolation: isolate;
+  min-height: clamp(320px, 58vh, 540px);
+  display: flex;
+  align-items: end;
+  overflow: hidden;
+  background: #08101a;
+}
+.shot img,
+.scan {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  z-index: -2;
+}
+.shot img {
+  animation: pan 17s ease-out both;
+  filter: saturate(0.82) contrast(1.08);
+}
+.face img {
+  object-position: 50% 34%;
+}
+.scan {
+  background:
+    linear-gradient(0deg, #020714 0%, #040819e8 14%, transparent 65%),
+    repeating-linear-gradient(transparent 0 3px, #031c2830 3px 4px);
+  z-index: -1;
+}
+.shot article {
+  padding: 5% 6% 4%;
+  animation: appear 0.36s;
+}
+.shot small {
+  background: var(--y);
+  color: #000;
+  padding: 5px 10px;
+  display: inline-block;
+  letter-spacing: 1.1px;
+  font-weight: bold;
+}
+.shot p {
+  margin: 14px 0 0;
+  font-size: clamp(18px, 2vw, 24px);
+  line-height: 1.4;
+  color: white;
+  text-shadow:
+    0 1px 4px #000,
+    0 1px 8px #000;
+}
+.cuts {
+  margin: 10px 0;
+  gap: 4px;
+}
+.cuts i {
+  height: 3px;
+  background: #294556;
+  flex: 1;
+}
+.cuts .lit,
+.transport .advance {
+  background: var(--y);
+  color: #000;
+}
+.transport .advance {
+  margin-left: auto;
+  min-width: 23%;
+}
+.transport button {
+  font-size: 14px;
+}
+@keyframes pan {
+  from {
+    transform: scale(1.02);
+    opacity: 0.32;
+  }
+  10% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.12);
+  }
+}
+.stamp {
+  border-left: 4px solid #ef735e;
+  padding: 16px;
+  background: #341d26;
+  margin-bottom: 14px;
+  animation: appear 0.4s;
+}
+.stamp h2 {
+  font-size: 34px;
+  margin: 6px 0;
+}
+.passed {
+  background: linear-gradient(115deg, #113c38, #0d202b);
+  border-color: #80fbc0;
+}
+.passed h2 {
+  color: #80fbc0;
+}
+dialog summary {
+  cursor: pointer;
+  padding: 13px 0;
+}
+@media (max-width: 780px) {
+  .routes button {
+    padding: 9px;
+  }
+  .routes strong {
+    font-size: 17px;
+  }
+  .routes span {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .ribbon {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .transport {
+    flex-wrap: wrap;
+  }
+  .transport button {
+    font-size: 12px;
+    padding: 10px;
+    flex: 1;
+    white-space: nowrap;
+  }
+  .transport .advance {
+    flex-basis: 100%;
+    font-size: 16px;
+  }
+  .cinema h2 {
+    font-size: 20px;
+  }
+  .shot article {
+    padding: 22px 15px;
+  }
+  .shot p {
+    font-size: 17px;
+  }
+  .shot {
+    min-height: min(56dvh, 460px);
+  }
+  .scan {
+    background: linear-gradient(
+      0deg,
+      #020714 0%,
+      #040819e8 25%,
+      transparent 85%
+    );
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shot img,
+  .shot article,
+  .stamp {
+    animation: none;
+  }
+}
