@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { start, validate, resolve } from "../public/pulso/game.js";
 import { init, command, view, configureStudio } from "./simulation.js";
 
 import * as games from "./games.js";
@@ -107,6 +108,24 @@ export default {
       return json({ error: "Origem inválida." }, 403);
     if (Number(request.headers.get("Content-Length")) > MAX_BODY)
       return json({ error: "Pedido muito grande." }, 413);
+    if (url.pathname === "/api/pulso") {
+      try {
+        const d = await readBody(request);
+        const code =
+          d.op === "create"
+            ? token().replaceAll("-", "").slice(0, 10).toUpperCase()
+            : String(d.code);
+        if (!/^[0-9A-F]{10}$/.test(code)) throw Error("Código inválido.");
+        return env.ROOMS.get(env.ROOMS.idFromName("pulso-" + code)).fetch(
+          new Request("https://room/pulso", {
+            method: "POST",
+            body: JSON.stringify({ ...d, code }),
+          }),
+        );
+      } catch (e) {
+        return json({ error: e.message }, 400);
+      }
+    }
     if (url.pathname === "/api/create") {
       const code = token().replaceAll("-", "").slice(0, 12).toUpperCase();
       const room = env.ROOMS.get(env.ROOMS.idFromName(code));
@@ -136,6 +155,7 @@ export class Room extends DurableObject {
     }
     const action = new URL(request.url).pathname.slice(1);
     return this.ctx.storage.transaction(async (tx) => {
+      if (action === "pulso") return pulso(tx, data);
       let state = await tx.get("room");
       let member;
       let migrated = false;
@@ -315,5 +335,80 @@ export class Room extends DurableObject {
       }
       return json(responseState(state, member));
     });
+  }
+}
+async function pulso(tx, d) {
+  try {
+    let s = await tx.get("pulso");
+    const { op, code } = d;
+    if (!s && op !== "create") throw Error("Sala não encontrada.");
+    if (op === "create") {
+      if (s) throw Error("Tente novamente.");
+      s = { members: [], code, rev: 0 };
+    }
+    let i = s.members.findIndex((m) => m.key === d.key);
+    if (op === "join" || op === "create") {
+      if (s.game || s.members.length >= 4)
+        throw Error("Sala cheia ou já em jogo.");
+      const name = label(d.name, 16);
+      if (!name) throw Error("Informe um apelido.");
+      let choices = [0, 1, 2, 3].filter(
+        (c) => !s.members.some((m) => m.c === c),
+      );
+      i =
+        s.members.push({
+          name,
+          c: choices.includes(d.c) ? d.c : choices[0],
+          key: token(),
+        }) - 1;
+    } else {
+      if (i < 0) throw Error("Volte pelo dispositivo em que entrou.");
+      if (op === "start" && i === 0 && !s.game && s.members.length >= 2)
+        s.game = start(s.members);
+      else if (op === "plan" && s.game && !s.game.end) {
+        validate(s.game, i, d);
+        if (s.game.people.every((p) => p.plan)) resolve(s.game);
+      } else if (op === "again" && s.game?.end && i === 0)
+        s.game = start(s.members);
+      else if (
+        op === "cancel" &&
+        s.game?.turn === d.turn &&
+        s.game.people[i].plan
+      )
+        s.game.people[i].plan = null;
+      else if (
+        op === "remove" &&
+        i === 0 &&
+        Number.isInteger(d.id) &&
+        d.id > 0 &&
+        d.id < s.members.length &&
+        !s.game
+      )
+        s.members.splice(d.id, 1);
+      else if (op !== "state") throw Error("Atualize sua sala.");
+    }
+    if (op !== "state") {
+      s.rev++;
+      await tx.put("pulso", s);
+    }
+    const game = structuredClone(s.game);
+    if (game)
+      game.people.forEach((p, j) => {
+        delete p.deck;
+        if (i !== j) {
+          delete p.hand;
+          p.plan = !!p.plan;
+        }
+      });
+    return json({
+      game,
+      members: s.members.map(({ name, c }) => ({ name, c })),
+      i,
+      code,
+      key: s.members[i].key,
+      rev: s.rev,
+    });
+  } catch (e) {
+    return json({ error: e.message }, 400);
   }
 }
