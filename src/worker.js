@@ -2,9 +2,11 @@ import { DurableObject } from "cloudflare:workers";
 import { init, command, view, configureStudio } from "./simulation.js";
 
 import * as games from "./games.js";
-const VERSION = "1.0.0";
+import * as campus from "./campus.js";
+const VERSION = "2.0.0";
 function initialize(state) {
-  if (state.games) games.init(state);
+  if (state.campus) campus.init(state);
+  else if (state.games) games.init(state);
   else init(state);
 }
 const MAX_BODY = 16_384;
@@ -58,7 +60,9 @@ function responseState(state, member) {
     host: state.players[0]?.id,
     sim: state.started
       ? state.games
-        ? games.view(state, member)
+        ? state.campus
+          ? campus.view(state, member)
+          : games.view(state, member)
         : view(state, member)
       : null,
     campaign: state.campaign,
@@ -74,7 +78,7 @@ export default {
     ) {
       return json({
         version: VERSION,
-        title: "Pixel Empire",
+        title: "Estúdio Horizonte",
         saveCompatible: true,
       });
     }
@@ -143,7 +147,10 @@ export class Room extends DurableObject {
         if (data.difficulty !== undefined && !DIFFICULTIES.has(data.difficulty))
           return json({ error: "Dificuldade inválida." }, 400);
         member = { id: token(), name, secret: token(), ready: false };
+        if (data.campus) member.founder = campus.founder(data);
         state = {
+          campus: data.games === true && data.campus === true,
+          year: [1985, 1995, 2005, 2025].includes(data.year) ? data.year : 1995,
           games: data.games === true,
           players: [member],
           created: Date.now(),
@@ -158,7 +165,10 @@ export class Room extends DurableObject {
       } else {
         if (!state)
           return json({ error: "Sala não encontrada. Confira o código." }, 404);
-        if (!!state.games !== (data.games === true))
+        if (
+          !!state.games !== (data.games === true) ||
+          !!state.campus !== (data.campus === true)
+        )
           return json(
             { error: "Abra o jogo correspondente a esta sala." },
             409,
@@ -176,6 +186,7 @@ export class Room extends DurableObject {
           if (state.players.length >= 4)
             return json({ error: "Esta sala já tem quatro jogadores." }, 409);
           member = { id: token(), name, secret: token(), ready: false };
+          if (data.campus) member.founder = campus.founder(data);
           state.players.forEach((player) => {
             player.ready = false;
           });
@@ -269,7 +280,8 @@ export class Room extends DurableObject {
               try {
                 if (state.games) {
                   if (!state.started) throw Error("Aguarde o início.");
-                  games.command(state, member, data);
+                  if (state.campus) campus.command(state, member, data);
+                  else games.command(state, member, data);
                 } else command(state, member, data);
               } catch (error) {
                 return json({ error: error.message }, 400);
