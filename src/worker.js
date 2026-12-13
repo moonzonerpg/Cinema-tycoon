@@ -1,68 +1,284 @@
 import { DurableObject } from "cloudflare:workers";
-import { init, command, view } from "./simulation.js";
-import { OFFICE, CSS, CLIENT } from "./office.js";
-const json=(v,status=200)=>Response.json(v,{status,headers:{"Cache-Control":"no-store"}});
-const token=()=>crypto.randomUUID();
-export default {async fetch(req,env){
- const url=new URL(req.url);
- if(req.method==="GET"&&url.pathname==="/") return new Response(PAGE,{headers:{"Content-Type":"text/html; charset=utf-8"}});
- if(req.method==="POST"&&url.pathname==="/api/create"){
-  const code=crypto.randomUUID().replaceAll("-","").slice(0,12).toUpperCase();
-  const result=await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request("https://room/create",req));
-  return json({...await result.json(),code},result.status);
- }
- const m=url.pathname.match(/^\/api\/room\/([A-F0-9]{12})\/(join|state|ready|leave|studio|play)$/);
- if(m) return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(new Request("https://room/"+m[2],req));
- return json({error:"Rota inexistente"},404);
-}};
-export class Room extends DurableObject {
- async fetch(req){
-  const action=new URL(req.url).pathname.slice(1);
-  if(req.method!=="POST") return json({error:"Método inválido"},405);
-  let b;try{b=await req.json()}catch{return json({error:"JSON inválido"},400)}
-  if(!b||typeof b!=="object")return json({error:"Dados inválidos"},400);
-  return this.ctx.storage.transaction(async tx=>{
-   let s=await tx.get("room");
-   const name=typeof b.name==="string"?b.name.trim().slice(0,32):"";
-   const code=typeof b.code==="string"?b.code:"";
-   let member;
-   if(action==="create"){
-    if(s)return json({error:"Sala existente"},409);
-    if(!name)return json({error:"Informe seu nome"},400);
-    member={id:token(),name,secret:token(),ready:false};
-    s={players:[member],created:Date.now(),mode:b.solo===true?"solo":"multi",started:b.solo===true};
-   }else{
-    if(!s)return json({error:"Sala não encontrada"},404);
-    if(action==="join"){
-     if(!name)return json({error:"Informe seu nome"},400);
-     if(s.started||s.mode==="solo")return json({error:"Partida já iniciada"},409);
-     if(s.players.length>=4)return json({error:"Sala cheia"},409);
-     member={id:token(),name,secret:token(),ready:false};s.players.forEach(p=>p.ready=false);s.players.push(member);
-    }else{
-     member=s.players.find(p=>p.secret===b.secret);
-     if(!member)return json({error:"Acesso negado"},403);
-     if(action==="ready"){if(!s.started)member.ready=!!b.ready;}
-     else if(action==="leave"){if(s.started)return json({error:"Partida iniciada; sessão preservada"},409);s.players=s.players.filter(p=>p.id!==member.id);s.players.forEach(p=>p.ready=false);if(s.players.length)await tx.put("room",s);else await tx.delete("room");return json({ok:true});}
-     else if(action==="studio"){if(!s.started)return json({error:"Partida não iniciada"},409);const studio=typeof b.studio==="string"?b.studio.trim().slice(0,50):"";if(!studio)return json({error:"Informe o nome do estúdio"},400);if(member.studio)return json({error:"Estúdio já criado"},409);member.studio=studio;}
-     else if(action==="play"){try{command(s,member,b)}catch(e){return json({error:e.message},400)}}
-     else if(action!=="state")return json({error:"Rota inexistente"},404);
-    }
-   }
-   if(s.started)init(s);
-   if(!s.started&&s.players.length>=2&&s.players.every(p=>p.ready)){s.started=true;init(s);await tx.put("room",s);}
-   else if(action!=="state")await tx.put("room",s);
-   return json({secret:member.secret,id:member.id,started:!!s.started,mode:s.mode||"multi",players:s.players.map(({id,name,ready,studio})=>({id,name,ready,studio})),host:s.players[0].id,sim:s.started?view(s,member):null});
+import { init, command, view, configureStudio } from "./simulation.js";
+
+const VERSION = "0.8.0";
+const MAX_BODY = 16_384;
+const ACTIONS = new Set(["join", "state", "ready", "leave", "studio", "play"]);
+const DIFFICULTIES = new Set(["relaxed", "standard", "challenging"]);
+const ORIGINS = new Set(["independent", "commercial", "auteur"]);
+const token = () => crypto.randomUUID();
+const json = (value, status = 200) =>
+  Response.json(value, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Cinema-Version": VERSION,
+    },
   });
- }
+const label = (value, length) =>
+  typeof value === "string" ? value.trim().slice(0, length) : "";
+
+async function readBody(request) {
+  if (Number(request.headers.get("Content-Length")) > MAX_BODY)
+    throw Error("O pedido excedeu o tamanho permitido.");
+  const text = await request.text();
+  if (text.length > MAX_BODY)
+    throw Error("O pedido excedeu o tamanho permitido.");
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw Error("Não foi possível ler os dados enviados.");
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw Error("Dados inválidos.");
+  return data;
 }
-const PAGE=`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cinema Tycoon Online</title><style>body{background:#111319;color:#f5f5f5;font:16px system-ui;margin:0}main{max-width:650px;margin:8vh auto;padding:24px}h1{font-size:38px}small{color:#aaa}section{background:#1c2029;padding:24px;border:1px solid #343945;border-radius:16px;margin-top:24px}input,button{box-sizing:border-box;width:100%;padding:14px;margin:6px 0;border-radius:8px;border:1px solid #41495a;font:inherit}input{background:#111319;color:white}button{background:#e7bf70;color:#161616;font-weight:bold;cursor:pointer}li{padding:12px;border-bottom:1px solid #343945}#error{color:#ff9c9c}code{letter-spacing:2px}${CSS}</style><main><small>ALPHA 0.7 • HOLLYWOOD INDUSTRY</small><h1>Cinema Tycoon</h1><p>Construa seu império cinematográfico.</p><section id="entry"><input id="name" maxlength="32" placeholder="Seu nome"><button id="resume" hidden>Continuar partida salva</button><button id="solo">Jogar solo</button><button id="create">Criar sala privada</button><input id="code" maxlength="12" placeholder="Código da sala"><button id="join">Entrar na sala</button></section><section id="lobby" hidden><small>SALA PRIVADA</small><h2 id="room"></h2><button id="copy">Copiar código</button><p id="count"></p><ul id="players"></ul><button id="ready">Estou pronto</button><button id="leave">Sair da sala</button></section><section id="game" hidden><small>PARTIDA INICIADA</small><h2 id="studioTitle">Crie seu estúdio</h2><div id="studioForm"><input id="studioName" maxlength="50" placeholder="Nome do estúdio"><button id="studioSave">Fundar estúdio</button></div><p id="studioStatus"></p><ul id="studios"></ul>${OFFICE}<button id="exitGame">Voltar ao menu (sessão preservada)</button></section><p id="error" role="alert" style="position:sticky;bottom:0;background:#111319;z-index:2"></p></main><script>
-const $=id=>document.getElementById(id);let session=null,ready=false,busy=false;
-async function api(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();if(!r.ok)throw Error(d.error||'Erro de conexão');return d}
-function render(d){if(d.started){$("entry").hidden=true;$("lobby").hidden=true;$("game").hidden=false;const me=d.players.find(p=>p.id===session.id);$("studioForm").hidden=!!me?.studio;$("studioTitle").textContent=me?.studio||"Crie seu estúdio";$("studioStatus").textContent=me?.studio?"Estúdio fundado.":"Escolha o nome da sua empresa cinematográfica.";$("studios").replaceChildren(...d.players.map(p=>{const li=document.createElement("li");li.textContent=p.name+" • "+(p.studio||"Criando estúdio");return li}));renderOffice(d);return;}$("game").hidden=true;$('entry').hidden=true;$('lobby').hidden=false;$('room').textContent=session.code;$('count').textContent=d.players.length+' / 4 jogadores';$('players').replaceChildren(...d.players.map(p=>{const li=document.createElement('li');li.textContent=p.name+(p.id===d.host?' • Anfitrião':'')+(p.ready?' • Pronto':' • Aguardando');return li}));ready=!!d.players.find(p=>p.id===session.id)?.ready;$('ready').textContent=ready?'Cancelar pronto':'Estou pronto'}
-async function act(fn){if(busy)return;busy=true;try{$('error').textContent='';await fn()}catch(e){$('error').textContent=e.message}finally{busy=false}}
-async function enter(create,solo=false){await act(async()=>{const name=$('name').value;const code=$('code').value.trim().toUpperCase();const d=await api(create?'/api/create':'/api/room/'+code+'/join',{name,solo});session={code:create?d.code:code,secret:d.secret,id:d.id};localStorage.setItem('cinema-session',JSON.stringify(session));render(d)})}
-$("solo").onclick=()=>enter(true,true);$('create').onclick=()=>enter(true);$('join').onclick=()=>enter(false);$('copy').onclick=()=>act(()=>navigator.clipboard.writeText(session.code));$('ready').onclick=()=>act(async()=>render(await api('/api/room/'+session.code+'/ready',{secret:session.secret,ready:!ready})));$('leave').onclick=()=>act(async()=>{await api('/api/room/'+session.code+'/leave',{secret:session.secret});session=null;localStorage.removeItem('cinema-session');$('resume').hidden=true;$('entry').hidden=false;$('lobby').hidden=true});$('studioSave').onclick=()=>act(async()=>render(await api('/api/room/'+session.code+'/studio',{secret:session.secret,studio:$('studioName').value})));$('exitGame').onclick=()=>{if(busy)return;session=null;$('resume').hidden=false;$('game').hidden=true;$('entry').hidden=false};
-async function refresh(){if(session&&!busy)await act(async()=>render(await api('/api/room/'+session.code+'/state',{secret:session.secret})))}
-${CLIENT}
-$('resume').onclick=()=>{try{session=JSON.parse(localStorage.getItem('cinema-session'))}catch{}refresh()};try{session=JSON.parse(localStorage.getItem('cinema-session'));$('resume').hidden=!session}catch{}refresh();setInterval(()=>{if(!document.hidden&&session)refresh()},5000);
-</script></html>`;
+
+function responseState(state, member) {
+  return {
+    version: VERSION,
+    revision: state.revision || 0,
+    secret: member.secret,
+    id: member.id,
+    started: !!state.started,
+    mode: state.mode || "multi",
+    players: state.players.map(({ id, name, ready, studio }) => ({
+      id,
+      name,
+      ready,
+      studio,
+    })),
+    host: state.players[0]?.id,
+    sim: state.started ? view(state, member) : null,
+    campaign: state.campaign,
+  };
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (
+      url.pathname === "/api/version" &&
+      ["GET", "HEAD"].includes(request.method)
+    ) {
+      return json({
+        version: VERSION,
+        title: "A indústria viva",
+        saveCompatible: true,
+      });
+    }
+    if (!url.pathname.startsWith("/api/")) {
+      if (!["GET", "HEAD"].includes(request.method))
+        return json({ error: "Método inválido." }, 405);
+      const asset = await env.ASSETS.fetch(request);
+      const response = new Response(asset.body, asset);
+      response.headers.set("X-Content-Type-Options", "nosniff");
+      response.headers.set(
+        "Referrer-Policy",
+        "strict-origin-when-cross-origin",
+      );
+      response.headers.set("X-Cinema-Version", VERSION);
+      response.headers.set("Cache-Control", "no-cache");
+      response.headers.set(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+      );
+      return response;
+    }
+    if (request.method !== "POST")
+      return json({ error: "Método inválido." }, 405);
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin)
+      return json({ error: "Origem inválida." }, 403);
+    if (Number(request.headers.get("Content-Length")) > MAX_BODY)
+      return json({ error: "Pedido muito grande." }, 413);
+    if (url.pathname === "/api/create") {
+      const code = token().replaceAll("-", "").slice(0, 12).toUpperCase();
+      const room = env.ROOMS.get(env.ROOMS.idFromName(code));
+      const result = await room.fetch(
+        new Request("https://room/create", request),
+      );
+      return json({ ...(await result.json()), code }, result.status);
+    }
+    const match = url.pathname.match(/^\/api\/room\/([A-F0-9]{12})\/([a-z]+)$/);
+    if (!match || !ACTIONS.has(match[2]))
+      return json({ error: "Sala ou ação inexistente." }, 404);
+    return env.ROOMS.get(env.ROOMS.idFromName(match[1])).fetch(
+      new Request("https://room/" + match[2], request),
+    );
+  },
+};
+
+export class Room extends DurableObject {
+  async fetch(request) {
+    if (request.method !== "POST")
+      return json({ error: "Método inválido." }, 405);
+    let data;
+    try {
+      data = await readBody(request);
+    } catch (error) {
+      return json({ error: error.message }, 400);
+    }
+    const action = new URL(request.url).pathname.slice(1);
+    return this.ctx.storage.transaction(async (tx) => {
+      let state = await tx.get("room");
+      let member;
+      let migrated = false;
+      const name = label(data.name, 32);
+      if (action === "create") {
+        if (state) return json({ error: "Sala já existente." }, 409);
+        if (!name)
+          return json({ error: "Informe seu nome para começar." }, 400);
+        if (data.difficulty !== undefined && !DIFFICULTIES.has(data.difficulty))
+          return json({ error: "Dificuldade inválida." }, 400);
+        member = { id: token(), name, secret: token(), ready: false };
+        state = {
+          players: [member],
+          created: Date.now(),
+          revision: 0,
+          mode: data.solo === true ? "solo" : "multi",
+          started: data.solo === true,
+          campaign: {
+            seed: label(data.seed, 40) || token().slice(0, 8),
+            difficulty: data.difficulty || "standard",
+          },
+        };
+      } else {
+        if (!state)
+          return json({ error: "Sala não encontrada. Confira o código." }, 404);
+        if (action === "join") {
+          if (!name) return json({ error: "Informe seu nome." }, 400);
+          if (state.started || state.mode === "solo")
+            return json(
+              {
+                error:
+                  "Esta partida já começou. Use Continuar para retomar seu estúdio.",
+              },
+              409,
+            );
+          if (state.players.length >= 4)
+            return json({ error: "Esta sala já tem quatro jogadores." }, 409);
+          member = { id: token(), name, secret: token(), ready: false };
+          state.players.forEach((player) => {
+            player.ready = false;
+          });
+          state.players.push(member);
+        } else {
+          if (typeof data.secret !== "string")
+            return json({ error: "Sessão inválida." }, 403);
+          member = state.players.find(
+            (player) => player.secret === data.secret,
+          );
+          if (!member)
+            return json({ error: "Esta sessão não pertence à sala." }, 403);
+          if (state.started) {
+            const before = JSON.stringify(state);
+            init(state);
+            migrated = JSON.stringify(state) !== before;
+          }
+          const requestId =
+            typeof data.requestId === "string" &&
+            /^[a-zA-Z0-9_-]{8,80}$/.test(data.requestId)
+              ? data.requestId
+              : null;
+          const fingerprint = JSON.stringify(
+            Object.fromEntries(
+              Object.entries(data)
+                .filter(([key]) => !["secret", "requestId"].includes(key))
+                .sort(([a], [b]) => a.localeCompare(b)),
+            ),
+          );
+          const oldRequest =
+            requestId && member.requests?.find((item) => item.id === requestId);
+          if (oldRequest && action !== "state") {
+            if (
+              oldRequest.action !== action ||
+              oldRequest.fingerprint !== fingerprint
+            )
+              return json(
+                { error: "Este pedido já foi usado para outra ação." },
+                409,
+              );
+            return json(responseState(state, member));
+          }
+          switch (action) {
+            case "state":
+              break;
+            case "ready":
+              if (typeof data.ready !== "boolean")
+                return json({ error: "Confirmação inválida." }, 400);
+              if (!state.started) member.ready = data.ready;
+              break;
+            case "leave":
+              if (state.started)
+                return json(
+                  {
+                    error:
+                      "A partida está salva. Volte ao menu para sair sem perder seu estúdio.",
+                  },
+                  409,
+                );
+              state.players = state.players.filter(
+                (player) => player.id !== member.id,
+              );
+              state.players.forEach((player) => {
+                player.ready = false;
+              });
+              state.revision = (state.revision || 0) + 1;
+              if (state.players.length) await tx.put("room", state);
+              else await tx.delete("room");
+              return json({ ok: true });
+            case "studio": {
+              if (!state.started)
+                return json({ error: "A partida ainda não começou." }, 409);
+              const studio = label(data.studio, 50);
+              if (!studio)
+                return json({ error: "Dê um nome ao seu estúdio." }, 400);
+              if (member.studio)
+                return json({ error: "Seu estúdio já foi fundado." }, 409);
+              if (data.origin !== undefined && !ORIGINS.has(data.origin))
+                return json({ error: "Origem inválida." }, 400);
+              try {
+                configureStudio(state, member, {
+                  origin: data.origin || "independent",
+                });
+                member.studio = studio;
+              } catch (error) {
+                return json({ error: error.message }, 400);
+              }
+              break;
+            }
+            case "play":
+              try {
+                command(state, member, data);
+              } catch (error) {
+                return json({ error: error.message }, 400);
+              }
+              break;
+            default:
+              return json({ error: "Ação inexistente." }, 404);
+          }
+          if (requestId && action !== "state") {
+            member.requests ||= [];
+            member.requests.push({ id: requestId, action, fingerprint });
+            member.requests = member.requests.slice(-64);
+          }
+        }
+      }
+      if (
+        !state.started &&
+        state.players.length >= 2 &&
+        state.players.every((player) => player.ready)
+      )
+        state.started = true;
+      if (state.started) init(state);
+      if (action !== "state" || migrated) {
+        state.revision = (state.revision || 0) + 1;
+        await tx.put("room", state);
+      }
+      return json(responseState(state, member));
+    });
+  }
+}
