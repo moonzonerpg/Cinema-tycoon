@@ -145,6 +145,7 @@ function stage() {
   const g = start(list.slice(0, 2));
   g.grid.forEach((r) => r.fill(0));
   g.people[0].pos = 0;
+  g.people[0].coins = 3;
   g.people[1].pos = 8;
   g.jobs = [4, 3, 6, 0];
   g.gigs = [0, 0, 0, 0];

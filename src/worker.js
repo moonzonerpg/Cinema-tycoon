@@ -1,3 +1,4 @@
+import { run, submit } from "../public/pulso/abismo.js";
 import { DurableObject } from "cloudflare:workers";
 import { start, validate, resolve, kit } from "../public/pulso/game.js";
 import { init, command, view, configureStudio } from "./simulation.js";
@@ -344,7 +345,7 @@ async function pulso(tx, d) {
     if (!s && op !== "create") throw Error("Sala não encontrada.");
     if (op === "create") {
       if (s) throw Error("Tente novamente.");
-      s = { members: [], code, rev: 0 };
+      s = { members: [], code, rev: 0, abyss: d.abyss === true };
     }
     let i = s.members.findIndex((m) => m.key === d.key);
     if (op === "join" || op === "create") {
@@ -352,7 +353,7 @@ async function pulso(tx, d) {
         throw Error("Sala cheia ou já em jogo.");
       const name = label(d.name, 16);
       if (!name) throw Error("Informe um apelido.");
-      let choices = [0, 1, 2, 3, 4].filter(
+      let choices = [0, 1, 2, 3, 4, 5, 6, 7].filter(
         (c) => !s.members.some((m) => m.c === c),
       );
       i =
@@ -365,12 +366,15 @@ async function pulso(tx, d) {
     } else {
       if (i < 0) throw Error("Volte pelo dispositivo em que entrou.");
       if (op === "start" && i === 0 && !s.game && s.members.length >= 2)
-        s.game = start(s.members);
+        s.game = s.abyss ? run(s.members) : start(s.members);
       else if (op === "plan" && s.game && !s.game.end) {
-        validate(s.game, i, d);
-        if (s.game.people.every((p) => p.plan)) resolve(s.game);
+        if (s.abyss) submit(s.game, i, d);
+        else {
+          validate(s.game, i, d);
+          if (s.game.people.every((p) => p.plan)) resolve(s.game);
+        }
       } else if (op === "again" && s.game?.end && i === 0)
-        s.game = start(s.members);
+        s.game = s.abyss ? run(s.members) : start(s.members);
       else if (
         op === "cancel" &&
         s.game?.turn === d.turn &&
@@ -398,6 +402,9 @@ async function pulso(tx, d) {
         delete p.deck;
         if (i !== j) {
           delete p.pool;
+          delete p.offers;
+          delete p.pack;
+          delete p.bin;
           if (!game.end) delete p.contract;
         }
         if (i !== j) {
@@ -407,6 +414,7 @@ async function pulso(tx, d) {
       });
     return json({
       game,
+      abyss: !!s.abyss,
       members: s.members.map(({ name, c }) => ({ name, c })),
       i,
       code,

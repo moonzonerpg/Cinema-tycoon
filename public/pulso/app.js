@@ -33,6 +33,21 @@ import {
   objective,
 } from "./game.js";
 import { objectives, tips, book, finale, decision } from "./vozes.js";
+import * as R from "./abismo.js";
+import { origins } from "./game.js";
+import {
+  episodes,
+  stock,
+  looks,
+  prepare,
+  initProfile,
+  award,
+  unlock,
+  missing,
+  tasks,
+  objectives2,
+  upgrades,
+} from "./colecao.js";
 import * as sound from "./som.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -40,11 +55,43 @@ const $ = (s) => document.querySelector(s),
   ls = localStorage;
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const colors = ["#f6fc56", "#ff508a", "#50f6fa", "#ff9844", "#bc94ff"],
-  photos = [12, 15, 14, 13, 5],
+const colors = [
+    "#f6fc56",
+    "#ff508a",
+    "#50f6fa",
+    "#ff9844",
+    "#bc94ff",
+    "#94fa93",
+    "#ffacd6",
+    "#9bbaff",
+  ],
+  photos = [12, 15, 14, 13, 5, 41, 42, 44],
   art = [
-    23, 6, 2, 7, 17, 8, 25, 16, 27, 19, 26, 3, 20, 18, 28, 21, 10, 9, 2, 17, 22,
-    27, 5, 7,
+    23,
+    6,
+    2,
+    7,
+    17,
+    8,
+    25,
+    16,
+    27,
+    19,
+    26,
+    3,
+    20,
+    18,
+    28,
+    21,
+    10,
+    9,
+    2,
+    17,
+    22,
+    27,
+    5,
+    7,
+    ...stock.slice(0, 12).map((it) => it.img),
   ];
 const btn = (op, t, cl = "", extra = "") =>
   '<button data-do="' +
@@ -101,7 +148,11 @@ function top() {
     "<header>" +
     btn("home", '<b class="brand">/// PULSO</b>') +
     '<div class="tools">' +
-    btn("help", "?  Regras") +
+    (page === "raid"
+      ? btn("pack", "? Regras")
+      : page === "raidSetup" || (page === "online" && raidMode)
+        ? btn("divehelp", "? Regras")
+        : btn("help", "? Regras")) +
     btn("sound", "♫  Áudio") +
     "</div></header>"
   );
@@ -273,7 +324,8 @@ function garage() {
       '<div class="inventory">' +
       cards
         .map(([n, c, f, t], k) =>
-          filter !== -1 && filter !== f
+          (k >= 24 && !wallet.owned.includes(k - 24)) ||
+          (filter !== -1 && filter !== f)
             ? ""
             : btn(
                 "pick-" + k,
@@ -297,8 +349,13 @@ function garage() {
 }
 function improve() {
   modal(
-    "Instale um módulo",
-    "<p>Escolha um bônus para o restante da partida. Os rivais também receberam melhorias.</p>" +
+    g.story && g.turn === 3
+      ? "Intervalo / " + chapters[g.level]?.[0]
+      : "Instale um módulo",
+    (g.story && g.turn === 3
+      ? '<div class="interlude">' + strip(episodes[g.level]) + "</div>"
+      : "") +
+      "<p>Escolha um bônus para o restante da partida. Os rivais também receberam melhorias.</p>" +
       g.offer
         .map((id) =>
           btn(
@@ -418,7 +475,651 @@ dlg.addEventListener("close", () => {
   }
 });
 
+let raidMode = location.search.includes("abismo"),
+  raidIds = [],
+  vote = false,
+  shopTab = "all",
+  spinning = false;
+const profileKey = "pulsoProgresso1";
+function readProfile() {
+  let p = ls[profileKey];
+  if (p) return JSON.parse(p);
+  const passed = chapters.map((_, i) => !!ls["pass" + i]);
+  let rec = initProfile(passed.filter(Boolean).length);
+  rec.cleared = passed;
+  ls[profileKey] = JSON.stringify(rec);
+  return rec;
+}
+let wallet = readProfile();
+function persist() {
+  ls[profileKey] = JSON.stringify(wallet);
+}
+function palette() {
+  let color = looks[wallet.theme];
+  document.body.style.setProperty("--y", color?.[1] || "#f6ff43");
+  if (!ls.pBanner) {
+    if (color)
+      document.body.style.setProperty(
+        "--wall",
+        "url(img/" + color[2] + ".webp)",
+      );
+    else document.body.style.removeProperty("--wall");
+  }
+}
+function paid() {
+  if (!g?.end) return "";
+  wallet = readProfile();
+  const r = award(wallet, g, me);
+  if (!r) return "";
+  persist();
+  return (
+    '<div class="brief"><b>Recompensas</b>+' +
+    r.points +
+    " pontos · " +
+    r.tickets +
+    " giros · " +
+    r.stars +
+    " melhorias</div>"
+  );
+}
+function bank() {
+  return (
+    '<b class="cash">' +
+    wallet.balance +
+    " PTS &nbsp; / &nbsp; " +
+    wallet.tickets +
+    " giros</b>"
+  );
+}
+function shop() {
+  const left = missing(wallet),
+    ready = left.length && (wallet.tickets || wallet.balance >= 60);
+  main.innerHTML =
+    '<section class="shell">' +
+    top() +
+    '<section class="section market"><div class="row">' +
+    tag("MERCADO / " + wallet.owned.length + " DE " + stock.length) +
+    bank() +
+    '</div><div class="marketHead"><div class="disc"><div id="wheel"></div><b>///</b></div><div><h2>Roleta de rua</h2><p>' +
+    (left.length
+      ? "Cada giro entrega algo que você ainda não tem. Compras também saem da roleta."
+      : "Coleção completa. Cada novo giro vira 60 pontos.") +
+    "</p>" +
+    btn(
+      "spin",
+      left.length
+        ? wallet.tickets
+          ? "Usar 1 giro"
+          : "Girar por 60 pontos"
+        : "Tudo desbloqueado",
+      "primary",
+      ready ? "" : "disabled",
+    ) +
+    '<p>Vitória no tabuleiro • 65 pontos e 1 giro. Abismo completo • 2 giros e pontos por etapa. Não há compras com dinheiro real. Seu progresso fica neste navegador.</p></div></div><div class="selector">' +
+    ["Tudo", "Carta", "Agente", "Tema", "Item de campanha", "Meus itens"]
+      .map((t, i) => btn("tab-" + i, t, shopTab === i ? "active" : ""))
+      .join("") +
+    '</div><div class="inventory">' +
+    stock
+      .map((it, i) => {
+        const own = wallet.owned.includes(i),
+          toggle = i >= 14 && own,
+          active =
+            i >= 17
+              ? wallet.gadget === i - 17
+              : i >= 14 && wallet.theme === i - 14;
+        if (
+          (shopTab === 5 && !own) ||
+          (shopTab > 0 &&
+            shopTab < 5 &&
+            ["", "Carta", "Agente", "Tema", "Item de campanha"][shopTab] !==
+              it.type)
+        )
+          return "";
+        return (
+          '<article class="product">' +
+          pic(it.img, "cover") +
+          tag(it.type + (i < 12 ? " • ϟ " + cards[i + 24][1] : "")) +
+          "<h3>" +
+          it.name +
+          "</h3><p>" +
+          it.text +
+          "</p>" +
+          btn(
+            (toggle ? "equip-" : "buy-") + i,
+            own
+              ? toggle
+                ? active
+                  ? "Remover"
+                  : "Equipar"
+                : "Desbloqueado"
+              : "Comprar • " + it.cost + " pts",
+            "wide",
+            toggle || (!own && wallet.balance >= it.cost) ? "" : "disabled",
+          ) +
+          "</article>"
+        );
+      })
+      .join("") +
+    "</div></section></section>";
+}
+async function spin() {
+  if (spinning) return;
+  wallet = readProfile();
+  try {
+    const i = unlock(wallet);
+    persist();
+    spinning = true;
+    const disc = $("#wheel");
+    if (disc) {
+      sound.sound("hit");
+      await disc
+        .animate(
+          [
+            { transform: "rotate(0)" },
+            { transform: "rotate(" + (1440 + i * 17) + "deg)" },
+          ],
+          {
+            duration: matchMedia("(prefers-reduced-motion:reduce)").matches
+              ? 1
+              : 1850,
+            easing: "cubic-bezier(.17,.72,.11,1)",
+          },
+        )
+        .finished.catch(() => {});
+    }
+    if (page === "shop") {
+      shop();
+      sound.sound("win");
+      itemResult(i);
+    }
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    spinning = false;
+  }
+}
+function itemResult(i) {
+  let it = stock[i];
+  modal(
+    "Desbloqueado",
+    pic(it.img, "rewardPic") +
+      "<h2>" +
+      it.name +
+      "</h2><p>" +
+      it.text +
+      "</p>" +
+      tag(
+        i < 12
+          ? "Disponível na Oficina de baralhos"
+          : i < 14
+            ? "Disponível na escolha de agente"
+            : "Equipe no Mercado",
+      ) +
+      btn("close", "Continuar", "primary"),
+  );
+}
+function side(l, live = false) {
+  const progress = live ? tasks(g) : [];
+  return (
+    '<div class="side">' +
+    tag("Secundárias · 30 pts e 1 melhoria cada") +
+    objectives2[l]
+      .map(
+        (t, i) =>
+          "<div>" +
+          (wallet.tasks.includes(l * 3 + i)
+            ? "✓ Recebida · "
+            : progress[i]
+              ? "✓ Feita · "
+              : "○ ") +
+          t +
+          "</div>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function perks() {
+  modal(
+    "Base da rádio",
+    tag(wallet.stars + " pontos de melhoria") +
+      "<p>Vença capítulos e cumpra missões secundárias. Cada objetivo premia uma vez. Os bônus valem nas próximas partidas da campanha.</p>" +
+      upgrades
+        .map(([name, t], i) =>
+          btn(
+            "perk-" + i,
+            "<b>" +
+              name +
+              " • " +
+              wallet.levels[i] +
+              "/" +
+              (i < 2 ? 3 : 2) +
+              "</b><br>" +
+              t,
+            "wide",
+            wallet.levels[i] >= (i < 2 ? 3 : 2) || !wallet.stars
+              ? "disabled"
+              : "",
+          ),
+        )
+        .join("") +
+      (wallet.levels.reduce((a, b) => a + b, 0) === 10 && wallet.stars
+        ? btn("trade", "Trocar melhoria excedente por 30 pontos", "wide")
+        : "") +
+      btn("close", "Voltar", "primary"),
+  );
+}
+function raidSetup() {
+  main.innerHTML =
+    '<section class="shell">' +
+    top() +
+    '<div class="section narrow">' +
+    tag("ROGUELIKE DE CARTAS / 1 A 4") +
+    "<h2>Abismo</h2><p>Vença cinco encontros com uma vida compartilhada. Escolha suas cartas em ordem. O escudo dura um turno. Se o inimigo cair, ele não revida.</p>" +
+    choose() +
+    "<p>Um baralho de nove cartas por agente. As cartas do tabuleiro ficam na Oficina.</p>" +
+    (ls.pDive ? btn("diveback", "Continuar solo ›", "primary") : "") +
+    btn("dive", "Nova expedição solo", "wide") +
+    btn("partner", "Jogar online ›", "primary") +
+    "</div></section>";
+}
+function raidCard(k, i, loot = false, off = false) {
+  const [name, c, a, b, h, img, t] = R.spells[k],
+    rank = raidIds.indexOf(i);
+  return btn(
+    (loot ? "loot-" : "spell-") + (loot ? k : i),
+    pic(img, "cover") +
+      "<i>ϟ " +
+      c +
+      "</i>" +
+      tag(
+        !loot && rank >= 0
+          ? "Ordem " + (rank + 1)
+          : [
+              a ? a + " impacto" : "",
+              b ? b + " escudo" : "",
+              h ? h + " cura" : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+      ) +
+      "<b>" +
+      name +
+      "</b><div>" +
+      (t ||
+        [
+          a ? "Causa " + a + " de impacto." : "",
+          b ? "Bloqueia " + b + "." : "",
+          h ? "Recupera " + h + " de vida." : "",
+        ].join(" ")) +
+      "</div>",
+    "card " + (!loot && rank >= 0 ? "selected" : ""),
+    off ? "disabled" : "",
+  );
+}
+function diveBoard() {
+  const prevScroll = $(".abyss .hand")?.scrollLeft || 0;
+  const p = g.people[me],
+    t = R.threat(g),
+    stats = R.power(g, p, raidIds),
+    left = R.mana(p) - stats.cost,
+    lock = p.plan,
+    enemy = R.foes[g.enemy],
+    last = g.history[0];
+  const heading =
+    '<section class="game abyss">' +
+    top() +
+    '<div class="status">' +
+    tag("Abismo / " + (room ? code : "Solo")) +
+    "<b>Encontro " +
+    g.stage +
+    "/5 · Turno " +
+    g.beat +
+    "</b>" +
+    btn("pack", "Baralho ›") +
+    '</div><div class="path">' +
+    g.route
+      .map(
+        (id, i) =>
+          '<span class="' +
+          (g.stage === i + 1 ? "current" : "") +
+          '">' +
+          (i + 1) +
+          " " +
+          R.foes[id][0] +
+          "</span>",
+      )
+      .join("") +
+    "</div>";
+  const team =
+    '<div class="party">' +
+    g.people
+      .map((q) => "<span>" + esc(q.name) + (q.plan ? " ✓" : " …") + "</span>")
+      .join("") +
+    "</div>";
+  const summary = last
+    ? '<details class="last"><summary>Última ação • ' +
+      last.hit +
+      " de impacto · " +
+      last.hurt +
+      " sofrido · " +
+      last.healed +
+      " de cura" +
+      (last.regen ? " · rival recuperou " + last.regen : "") +
+      "</summary>" +
+      last.results
+        .map(
+          (r, i) =>
+            "<p>" +
+            esc(g.people[i].name) +
+            " · " +
+            r.cards.map((k) => R.spells[k][0]).join(" + ") +
+            " • " +
+            r.atk +
+            " impacto / " +
+            r.guard +
+            " escudo / " +
+            r.heal +
+            " cura</p>",
+        )
+        .join("") +
+      "</details>"
+    : "";
+  let body = "";
+  if (g.end)
+    body =
+      '<div class="section narrow"><h2>' +
+      (g.win ? "Abismo superado" : "Fim da expedição") +
+      "</h2><p>" +
+      (g.stage - Number(!g.win)) +
+      " de 5 encontros concluídos · " +
+      g.risk +
+      " rotas de elite.</p>" +
+      summary +
+      paid() +
+      (room
+        ? me
+          ? "Aguardando nova expedição do anfitrião."
+          : btn("again", "Recomeçar em grupo", "primary")
+        : btn("dive", "Nova expedição", "primary")) +
+      btn("home", "Menu", "wide") +
+      "</div>";
+  else if (g.phase === "loot") {
+    body =
+      '<section class="section"><h2>Escolha o próximo caminho</h2>' +
+      team +
+      "<p>Vida " +
+      g.hp +
+      "/" +
+      g.cap +
+      ' • Todos recuperam 2 de vida por pessoa ao avançar. A maioria decide a rota. Empates seguem pela segura.</p><div class="choices">' +
+      btn(
+        "safe",
+        "Rota segura",
+        !vote ? "active" : "",
+        lock ? "disabled" : "",
+      ) +
+      btn(
+        "elite",
+        "Elite • +6 vida por pessoa, +2 de ataque por pessoa, +15 pts se vencer",
+        vote ? "active" : "",
+        lock ? "disabled" : "",
+      ) +
+      '</div><p>Escolha uma recompensa individual para confirmar seu voto.</p><div class="prizes">' +
+      p.offers
+        .slice(0, 3)
+        .map((k) => raidCard(k, k, true, lock))
+        .join("") +
+      "</div>" +
+      p.offers
+        .slice(3)
+        .map((k) =>
+          btn(
+            "loot-" + k,
+            k === 30
+              ? "Restaurar 8 de vida da equipe"
+              : k === 31
+                ? "Remover uma carta básica do baralho"
+                : R.relics[k - 24].join(" • "),
+            "wide",
+            lock || (k === 31 && p.pack.length <= 6) ? "disabled" : "",
+          ),
+        )
+        .join("") +
+      (lock ? btn("cancel", "Mudar escolha", "wide") : "") +
+      "</section>";
+  } else {
+    const bar = (name, h, m) =>
+      '<div class="meter">' +
+      name +
+      " • " +
+      h +
+      " / " +
+      m +
+      '<div><i style="width:' +
+      (100 * h) / m +
+      '%"></i></div></div>';
+    body =
+      '<article class="boss" style="background-image:linear-gradient(90deg,#071020 12%,#07102099 70%,transparent),url(img/' +
+      enemy[1] +
+      '.webp)">' +
+      tag(g.elite ? "Rota elite" : "Rota normal") +
+      "<h2>" +
+      enemy[0] +
+      "</h2>" +
+      bar("Integridade", g.life, g.total) +
+      "<h3>Próximo ataque • " +
+      t.hit * g.people.length +
+      " &nbsp; Defesa • " +
+      t.armor +
+      "</h3><p>" +
+      enemy[3] +
+      '</p></article><div class="raidTeam">' +
+      bar("Vida do grupo", g.hp, g.cap) +
+      team +
+      "</div>" +
+      summary +
+      '<div class="status power">' +
+      tag("Energia " + left + "/" + R.mana(p)) +
+      "<span>Seu plano • " +
+      stats.atk +
+      " impacto / " +
+      stats.guard +
+      " escudo / " +
+      stats.heal +
+      " cura</span>" +
+      (lock
+        ? btn("cancel", "Editar plano")
+        : btn(
+            "cast",
+            "Confirmar cartas ›",
+            "primary",
+            raidIds.length ? "" : "disabled",
+          )) +
+      '</div><div class="hand">' +
+      p.hand
+        .map((k, i) =>
+          raidCard(
+            k,
+            i,
+            false,
+            lock || (!raidIds.includes(i) && R.spells[k][1] > left),
+          ),
+        )
+        .join("") +
+      '</div><p class="hint">' +
+      (lock
+        ? "Aguardando o grupo."
+        : "Toque nas cartas na ordem de uso. A mão inteira é renovada a cada turno.") +
+      "</p>";
+  }
+  main.innerHTML = heading + body + "</section>";
+  if ($(".abyss .hand")) $(".abyss .hand").scrollLeft = prevScroll;
+}
+function launchDive() {
+  me = 0;
+  room = null;
+  g = R.run([{ name: crews[hero][0], c: hero }]);
+  page = "raid";
+  raidIds = [];
+  vote = false;
+  ls.pDive = JSON.stringify(g);
+  draw();
+}
+function doDive(d) {
+  const data = { ...d, turn: g.turn };
+  if (room) return net("plan", data);
+  R.submit(g, 0, data);
+  raidIds = [];
+  vote = false;
+  if (g.end) ls.removeItem("pDive");
+  else ls.pDive = JSON.stringify(g);
+  sound.sound(g.win ? "win" : "hit");
+  draw();
+}
+
+let lesson = 0;
+const guide = [
+  [
+    "street",
+    "Você é Lua, em amarelo. Use Rua para levar a equipe ao serviço marcado com $.",
+  ],
+  [
+    "act-5",
+    "Escolha Sé. A viagem custa 2 créditos e soma 2 de influência na chegada.",
+  ],
+  [
+    "card-0",
+    "Agora selecione Incursão. Ela gasta 2 de energia e dá +3 de influência.",
+  ],
+  [
+    "tile-4",
+    "Toque na Sé para jogar a carta. Quem tiver o maior número controla o distrito.",
+  ],
+  [
+    "card-1",
+    "Selecione Firewall. Sua segunda carta custa só 1 de energia e protege um distrito.",
+  ],
+  [
+    "tile-1",
+    "Marque Santana. O símbolo ★ indica que o lugar vale pontos extras nesta rodada.",
+  ],
+  [
+    "preview",
+    "Confira a Previsão. Ela mostra o efeito das suas escolhas sem as ações rivais.",
+  ],
+  [
+    "close",
+    "Veja como a equipe e a carta se somam na Sé. Volte ao plano para confirmar.",
+  ],
+  [
+    "send",
+    "Transmita as duas ordens. As decisões do adversário são reveladas ao mesmo tempo.",
+  ],
+];
+function teach() {
+  g = start([
+    { name: "Lua", c: 0 },
+    { name: "Cromo", c: 1 },
+  ]);
+  g.lesson = true;
+  g.grid = zones.map(() => [0, 0]);
+  g.grid[0][0] = 2;
+  g.grid[8][1] = 2;
+  g.people.forEach((p, i) => {
+    p.pos = i ? 8 : 0;
+    p.hand = [0, 1, 2, 3, 4];
+    p.deck = [5, 6, 7];
+    p.mods = [];
+    p.contract = null;
+  });
+  g.order[0] = 1;
+  g.jobs[0] = 4;
+  g.gigs[0] = 0;
+  lesson = 0;
+  page = "board";
+  me = 0;
+  reset();
+  draw();
+}
+function highlight() {
+  if (!g?.lesson || lesson >= guide.length) return;
+  const [key, t] = guide[lesson],
+    container = dlg.open ? dlg : main;
+  document
+    .querySelectorAll(".guided")
+    .forEach((x) => x.classList.remove("guided"));
+  document.querySelectorAll(".coach").forEach((x) => x.remove());
+  const b = container.querySelector('[data-do="' + key + '"]');
+  if (!b) return;
+  b.classList.add("guided");
+  container.insertAdjacentHTML(
+    "afterbegin",
+    '<div class="coach"><b>Tutorial ' +
+      (lesson + 1) +
+      " / 9</b> " +
+      t +
+      "</div>",
+  );
+  requestAnimationFrame(() =>
+    b.scrollIntoView({
+      block: "center",
+      inline: "center",
+      behavior: "instant",
+    }),
+  );
+}
+function finishTeach() {
+  document.querySelectorAll(".coach").forEach((x) => x.remove());
+  validate(g, 0, { moves, boost: false, turn: 1, street: action });
+  validate(g, 1, {
+    moves: [
+      [0, 4],
+      [1, 8],
+    ],
+    boost: false,
+    turn: 1,
+    street: 0,
+  });
+  resolve(g);
+  reset();
+  draw();
+  wallet = readProfile();
+  const first = !wallet.trained;
+  if (first) {
+    wallet.trained = true;
+    wallet.tickets++;
+    wallet.balance += 40;
+    persist();
+  }
+  modal(
+    "Tutorial completo",
+    "<p>A Sé ficou em 5 a 3. Você recebeu 2 pela chegada da equipe e 3 pela Incursão. O rival também usou Incursão, mas ficou com 3.</p><p>Você dominou uma linha e fez o serviço. Fora do treino, use Histórico para conferir essas contas e Rede para ver os efeitos ativos.</p>" +
+      (first ? '<div class="brief">+40 pontos e um giro grátis!</div>' : "") +
+      btn("shop", "Abrir mercado", "primary") +
+      btn("home", "Menu", "wide"),
+  );
+}
+dlg.addEventListener("cancel", (e) => {
+  if (g?.lesson && lesson < 9) e.preventDefault();
+});
+dlg.addEventListener("close", () => {
+  if (
+    g?.lesson &&
+    lesson === 9 &&
+    !dlg.open &&
+    page === "board" &&
+    g.logs.length
+  ) {
+    page = "home";
+    draw();
+  }
+});
+
 function home() {
+  wallet = readProfile();
+  palette();
   room = g = null;
   me = 0;
   clearInterval(timer);
@@ -437,7 +1138,12 @@ function home() {
     btn("arena", "<span>02</span> Sandbox <em>›</em>") +
     btn("garage", "<span>03</span> Oficina de baralhos <em>›</em>") +
     btn("online", "<span>04</span> Versus online <em>›</em>") +
-    "</nav></article><footer>" +
+    btn("abyss", "<span>05</span> Abismo <em>›</em>") +
+    btn("shop", "<span>06</span> Mercado <em>›</em>") +
+    "</nav><div class=quick>" +
+    btn("tutorial", "Tutorial guiado") +
+    bank() +
+    "</div></article><footer>" +
     tag("23°33′ S &nbsp; / &nbsp; 46°38′ O") +
     btn("art", "Personalizar fotos") +
     btn("credits", "Créditos") +
@@ -448,18 +1154,24 @@ function choose() {
     '<div class="agents">' +
     crews
       .map(([n], i) =>
-        btn(
-          "agent-" + i,
-          portrait(i) + n,
-          i === hero ? "chosen" : "",
-          'style="--c:' + colors[i] + '"',
-        ),
+        i >= 6 && !wallet.owned.includes(i + 6)
+          ? ""
+          : btn(
+              "agent-" + i,
+              portrait(i) + n,
+              i === hero ? "chosen" : "",
+              'style="--c:' + colors[i] + '"',
+            ),
       )
       .join("") +
     "</div><p><b>" +
-    crews[hero][1] +
+    (page === "raidSetup" || (page === "online" && raidMode)
+      ? crews[hero][0]
+      : crews[hero][1]) +
     "</b> • " +
-    crews[hero][2] +
+    (page === "raidSetup" || (page === "online" && raidMode)
+      ? "Carta de assinatura • " + R.spells[R.signatures[hero]][0]
+      : crews[hero][2] + " " + origins[hero]) +
     "</p>"
   );
 }
@@ -498,6 +1210,8 @@ function story() {
     "</p>" +
     choose() +
     buildBtn() +
+    side(level) +
+    btn("base", "Base da rádio • " + wallet.stars + " melhorias", "wide") +
     btn("begin", "Iniciar missão ›", "primary") +
     "</section></div></div></section>";
 }
@@ -507,11 +1221,12 @@ function online() {
     top() +
     '<div class="section narrow">' +
     tag("REDE PRIVADA / 2 A 4 PESSOAS") +
-    '<h2>Versus online</h2><label>Apelido<input maxlength="16" id="name" placeholder="Seu nome" value="' +
+    (raidMode ? "<h2>Abismo cooperativo</h2>" : "<h2>Versus online</h2>") +
+    '<label>Apelido<input maxlength="16" id="name" placeholder="Seu nome" value="' +
     esc(ls.pName || "") +
     '"></label>' +
     choose() +
-    buildBtn() +
+    (raidMode ? "" : buildBtn()) +
     "<p>Se o agente já estiver em jogo, você recebe outro livre.</p>" +
     btn("create", "Criar sala privada +", "primary") +
     '<hr><label>Código do convite<input maxlength="10" id="code" value="' +
@@ -525,7 +1240,11 @@ function lobby() {
     '<section class="shell">' +
     top() +
     '<div class="section narrow">' +
-    tag("CANAL PRIVADO / " + room.members.length + " DE 4") +
+    tag(
+      (room.abyss ? "ABISMO COOPERATIVO / " : "CANAL PRIVADO / ") +
+        room.members.length +
+        " DE 4",
+    ) +
     "<h2>" +
     code +
     "</h2>" +
@@ -750,6 +1469,7 @@ function streetBar(p) {
         objective(g) +
         " " +
         btn("tip", "Dica") +
+        btn("side", "Secundárias") +
         "</div>"
       : "")
   );
@@ -909,7 +1629,27 @@ async function net(op, extra = {}) {
     room = r;
     me = r.i;
     g = r.game;
-    page = g ? "board" : "lobby";
+    raidMode = !!r.abyss;
+    page = g ? (g.abyss ? "raid" : "board") : "lobby";
+    if (g?.abyss) {
+      if (!past || past.id !== g.id || past.turn !== g.turn) {
+        raidIds = [];
+        vote = false;
+        dlg.close();
+        sound.sound(g.win ? "win" : "hit");
+      }
+      let locked = g.people[me].plan;
+      if (locked) {
+        raidIds = locked.ids || [];
+        vote = !!locked.elite;
+      }
+      draw();
+      clearInterval(timer);
+      timer = setInterval(() => {
+        if (!document.hidden) net("state");
+      }, 1800);
+      return;
+    }
     if (!past || !g || g.turn !== past.turn || g.end || past.end) {
       reset();
       dlg.close();
@@ -921,6 +1661,7 @@ async function net(op, extra = {}) {
       action = g.people[me].plan.op ?? 0;
     }
     draw();
+    if (g?.end) paid();
     if (g && past && !past.end && g.logs.length > past.logs.length) reveal();
     else if (g?.end) end();
     clearInterval(timer);
@@ -935,7 +1676,17 @@ async function net(op, extra = {}) {
   }
 }
 function draw() {
-  ({ home, arena, story, online, lobby, board })[page]();
+  ({
+    home,
+    arena,
+    story,
+    online,
+    lobby,
+    board,
+    shop,
+    raidSetup,
+    raid: diveBoard,
+  })[page]();
   apply();
 }
 function power() {
@@ -997,7 +1748,9 @@ function board() {
         ? "SALA / " + code
         : g.level === -2
           ? "Sandbox / " + modes[g.mode]
-          : "0" + (g.level + 1) + " / " + chapters[g.level][0],
+          : g.lesson
+            ? "Treino"
+            : "0" + (g.level + 1) + " / " + chapters[g.level]?.[0],
     ) +
     "<b>RODADA " +
     g.turn +
@@ -1048,7 +1801,9 @@ function board() {
         ? "Some mais pontos até o fim da rodada 8."
         : g.story
           ? tips[g.level]
-          : chapters[g.level][2]) +
+          : g.lesson
+            ? "Complete as instruções em amarelo."
+            : chapters[g.level]?.[2]) +
     "</p>" +
     tag("DESTAQUE") +
     "<p>" +
@@ -1282,7 +2037,8 @@ function end() {
           ? "Vitória dividida"
           : "Vitória"
         : "Sinal perdido",
-    (g.story ? closing() : "") +
+    paid() +
+      (g.story ? closing() + side(g.level, true) : "") +
       "<p>Liderança • " +
       g.end.map((i) => esc(g.people[i].name)).join(" + ") +
       "</p>" +
@@ -1301,7 +2057,9 @@ function end() {
             )
             .join("")
         : "") +
-      (!g.story && g.level >= 0 ? "<p>" + chapters[g.level][2] + "</p>" : "") +
+      (!g.story && g.level >= 0
+        ? "<p>" + chapters[g.level]?.[2] + "</p>"
+        : "") +
       (won && !room && !g.story && g.level === 5
         ? "<p>Ao amanhecer, milhões de nomes voltam à rede. Nos telhados, os rádios tocam a mesma música. Pela primeira vez, a cidade se lembra.</p>"
         : "") +
@@ -1321,6 +2079,7 @@ function end() {
   );
 }
 function save() {
+  if (g.end) paid();
   if (g.level === -2) {
     if (g.end) ls.removeItem("pFree");
     else ls.pFree = JSON.stringify(g);
@@ -1350,11 +2109,13 @@ function solo() {
   if (level < 5) g.people.forEach((p) => (p.contract = null));
   if (level === 2) g.mode = 1;
   if (level === 3) g.people[0].tape = 1;
+  prepare(wallet, g);
   save();
   draw();
   comic();
 }
 function send() {
+  if (g.lesson) return finishTeach();
   if (g.story?.pending) return comic();
   if (g.offer) return improve();
   if (moves.length !== 2 || power() < 0) return;
@@ -1387,14 +2148,14 @@ function audioMenu() {
 function photoMenu() {
   modal(
     "Fotos locais",
-    '<p>Escolha imagens que você pode usar. Elas ficam neste dispositivo. Para as cartas, selecione até 24 arquivos na ordem do baralho.</p><label>Capa<input type="file" accept="image/*" id="banner"></label><label>Cartas<input type="file" accept="image/*" multiple id="custom"></label>' +
+    '<p>Escolha imagens que você pode usar. Elas ficam neste dispositivo. Para as cartas, selecione até 36 arquivos na ordem do baralho.</p><label>Capa<input type="file" accept="image/*" id="banner"></label><label>Cartas<input type="file" accept="image/*" multiple id="custom"></label>' +
       btn("restore", "Restaurar fotos originais", "wide"),
   );
 }
 function apply() {
   if (ls.pBanner)
     document.body.style.setProperty("--wall", "url(" + ls.pBanner + ")");
-  document.querySelectorAll(".hand button").forEach((b) => {
+  document.querySelectorAll(".hand button[data-do^=card]").forEach((b) => {
     let k = b.dataset.do.split("-")[1];
     if (ls["pc" + k]) b.querySelector("img").src = ls["pc" + k];
   });
@@ -1403,7 +2164,7 @@ document.onchange = async (e) => {
   if (!["banner", "custom"].includes(e.target.id)) return onConfig(e);
   try {
     let i = 0;
-    for (const f of [...e.target.files].slice(0, 24)) {
+    for (const f of [...e.target.files].slice(0, 36)) {
       const bitmap = await createImageBitmap(f),
         c = document.createElement("canvas");
       c.width = Math.min(bitmap.width, e.target.id === "banner" ? 1440 : 500);
@@ -1428,7 +2189,7 @@ document.onchange = async (e) => {
 };
 document.onclick = async (e) => {
   let b = e.target.closest("button");
-  if (!b || b.disabled || animating) return;
+  if (!b || b.disabled || animating || spinning) return;
   sound.audio();
   sound.sound();
   const [op, id] = b.dataset.do.split("-"),
@@ -1446,7 +2207,151 @@ document.onclick = async (e) => {
     ].includes(op)
   )
     dlg.close();
+  if (g?.lesson && lesson < guide.length && op !== "home") {
+    if (b.dataset.do !== guide[lesson][0]) {
+      highlight();
+      return;
+    }
+    lesson++;
+    queueMicrotask(highlight);
+  }
   switch (op) {
+    case "divehelp":
+      return modal(
+        "Abismo",
+        "<p>Cada jogador começa com nove cartas, incluindo a assinatura do agente. Use até três de energia por turno. Cartas de custo zero não consomem energia.</p><p>O impacto de todos se soma contra o inimigo. O escudo de todos protege uma única barra de vida. Se o grupo sobreviver aos cinco encontros, a vitória é coletiva.</p><p>A cada vitória parcial, vote na próxima rota e escolha uma recompensa. Só o baralho da expedição é reiniciado quando ela acaba.</p>",
+      );
+    case "tutorial":
+      return teach();
+    case "shop":
+      dlg.close();
+      if (g?.lesson) {
+        reset();
+        g = null;
+      }
+      page = "shop";
+      shopTab = 0;
+      wallet = readProfile();
+      break;
+    case "tab":
+      shopTab = n;
+      break;
+    case "spin":
+      return spin();
+    case "buy":
+      return modal(
+        stock[n].name,
+        "<p>" +
+          stock[n].text +
+          "</p>" +
+          btn(
+            "purchase-" + n,
+            "Comprar por " + stock[n].cost + " pontos",
+            "primary",
+          ),
+      );
+    case "purchase":
+      wallet = readProfile();
+      try {
+        unlock(wallet, n);
+        persist();
+        shop();
+        itemResult(n);
+        sound.sound("win");
+      } catch (e) {
+        dlg.close();
+        toast(e.message);
+      }
+      return;
+    case "equip": {
+      wallet = readProfile();
+      const key = n >= 17 ? "gadget" : "theme",
+        index = n >= 17 ? n - 17 : n - 14;
+      wallet[key] = wallet[key] === index ? -1 : index;
+      persist();
+      palette();
+      break;
+    }
+    case "trade":
+      if (wallet.stars && wallet.levels.reduce((a, b) => a + b, 0) === 10) {
+        wallet.stars--;
+        wallet.balance += 30;
+        persist();
+        draw();
+        perks();
+      }
+      return;
+    case "base":
+      return perks();
+    case "perk":
+      if (wallet.stars > 0 && wallet.levels[n] < (n < 2 ? 3 : 2)) {
+        wallet.stars--;
+        wallet.levels[n]++;
+        persist();
+        draw();
+        perks();
+      }
+      return;
+    case "side":
+      return modal(
+        "Missões secundárias",
+        side(g.level, true) +
+          "<p>Conclua a partida para receber recompensas, mesmo se perder a missão principal.</p>",
+      );
+    case "abyss":
+      raidMode = true;
+      page = "raidSetup";
+      break;
+    case "partner":
+      raidMode = true;
+      page = "online";
+      break;
+    case "dive":
+      if (ls.pDive && !g?.end)
+        return modal(
+          "Nova expedição?",
+          "<p>A expedição solo atual será substituída.</p>" +
+            btn("diveyes", "Recomeçar", "primary"),
+        );
+    case "diveyes":
+      dlg.close();
+      return launchDive();
+    case "diveback":
+      g = JSON.parse(ls.pDive);
+      me = 0;
+      raidIds = [];
+      page = "raid";
+      vote = false;
+      break;
+    case "pack": {
+      const p = g.people[me];
+      return modal(
+        "Expedição",
+        "<p>Escolha cartas até o limite de energia. Impacto reduz a vida do inimigo, escudos protegem o grupo e a cura acontece antes do ataque. Se derrotar o inimigo ele não revida. Entre encontros, vote na rota e escolha uma recompensa. A derrota encerra o baralho desta expedição.</p><h3>Relíquias</h3><p>" +
+          (p.perks.map((k) => R.relics[k].join(" • ")).join("<br>") ||
+            "Nenhuma ainda") +
+          "</p><h3>Baralho • " +
+          p.pack.length +
+          "</h3><p>" +
+          p.pack.map((k) => R.spells[k][0]).join(" · ") +
+          "</p>",
+      );
+    }
+    case "spell":
+      if (raidIds.includes(n)) raidIds.splice(raidIds.indexOf(n), 1);
+      else raidIds.push(n);
+      break;
+    case "cast":
+      return doDive({ ids: raidIds });
+    case "elite":
+      vote = true;
+      break;
+    case "safe":
+      vote = false;
+      break;
+    case "loot":
+      return doDive({ pick: n, elite: vote });
+
     case "act":
       if (g.people[me].plan || g.end) return;
       action = n;
@@ -1493,7 +2398,7 @@ document.onclick = async (e) => {
         '<p>Pulso • São Paulo 2091<br>Trilha original sintetizada no navegador.</p><p>Fotografias do <a href="photos.txt" target="_blank">Unsplash</a>. Retratos ilustrativos de personagens fictícios. Tipografia <a href="OFL.txt" target="_blank">Barlow Condensed</a>.</p>',
       );
     case "home":
-      if (page === "board" && room && !g.end)
+      if ((page === "board" || page === "raid") && room && !g.end)
         return modal(
           "Sair da mesa?",
           "<p>A partida aguarda seu retorno. Reconecte pelo mesmo navegador e código.</p>" +
@@ -1577,6 +2482,7 @@ document.onclick = async (e) => {
       page = "story";
       break;
     case "online":
+      raidMode = false;
       page = "online";
       break;
     case "load":
@@ -1620,6 +2526,7 @@ document.onclick = async (e) => {
       return net(op === "join" && ls["k" + code] ? "state" : op, {
         name: ls.pName,
         c: hero,
+        abyss: raidMode,
         build: selected(),
       });
     case "start":
@@ -1628,7 +2535,12 @@ document.onclick = async (e) => {
     case "remove":
       return net(op, { turn: g?.turn, id: n });
     case "copy": {
-      const url = location.origin + location.pathname + "?sala=" + code;
+      const url =
+        location.origin +
+        location.pathname +
+        "?sala=" +
+        code +
+        (room.abyss ? "&abismo=1" : "");
       try {
         await navigator.clipboard.writeText(url);
         toast("Convite copiado!");
@@ -1697,6 +2609,7 @@ document.onclick = async (e) => {
   }
   draw();
 };
+palette();
 if (location.search.includes("sala=")) page = "online";
 draw();
 apply();

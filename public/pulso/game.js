@@ -139,6 +139,35 @@ cards.push(
     "+2 aqui. Também +2 no distrito oposto pelo centro. Na Sé, só +2.",
   ],
 );
+crews.push(
+  ["Lira", "Dueto", "Protege os dois alvos e soma 1 em cada ordem."],
+  ["Dino", "Atalho", "Soma 2 na Sé e 1 no primeiro alvo."],
+  ["Uma", "Sintonizar", "Soma 3 no distrito em destaque."],
+);
+export const origins = [
+  "Começa com 2 créditos extras.",
+  "Começa com +2 no sinal de origem.",
+  "Começa com +1 em cada vizinho da origem.",
+  "Começa com energia cheia.",
+  "Começa com +1 na Sé e +1 de energia.",
+  "Começa com uma fita no nível 1.",
+  "Começa com um crédito extra e +1 no sinal de origem.",
+  "Começa com +2 no primeiro destaque.",
+];
+cards.push(
+  ["Carona", 1, 0, "+3 onde a equipe iniciou o turno. Fora dali, +1."],
+  ["Farol", 2, 2, "+4 em antena própria ou em sua vizinhança. Senão, +2."],
+  ["Mosaico", 2, 1, "+2 e protege as suas antenas contra rivais."],
+  ["Arquivo", 2, 3, "+2 e mais 1 por nível da fita inicial."],
+  ["Lotação", 2, 0, "+1 e mais 1 por rival presente, até +5 no total."],
+  ["Interfone", 1, 2, "+1 aqui e +1 onde a equipe iniciou o turno."],
+  ["Cofre", 3, 1, "+4 e proteção neste alvo."],
+  ["Coral", 2, 3, "+2 e mais 1 por especialista da equipe."],
+  ["Virada", 2, 0, "+4 quando atrás do líder em pontos. Senão, +2."],
+  ["Linha azul", 2, 2, "+2 no alvo e +1 na Sé."],
+  ["Ensaio", 1, 3, "+1 e 1 ponto quando usada como primeira ordem."],
+  ["Contraste", 2, 1, "+3 com duas famílias diferentes. Senão, +1 e proteção."],
+);
 export const families = ["Rua", "Defesa", "Rede", "Pulso"];
 export const mods = [
   [
@@ -225,7 +254,9 @@ export function start(list, level = -1, opts = {}) {
     people = list.map(({ name, c, build }) => ({ name, c, build }));
   if (sandbox || level >= 0) {
     const count = sandbox ? opts.bots.length : chapters[level][4];
-    const rivals = [0, 1, 2, 3, 4].filter((c) => c !== list[0].c);
+    const rivals = shuffle(crews.map((_, i) => i)).filter(
+      (c) => c !== list[0].c,
+    );
     for (let j = 0; j < count; j++) {
       let c = rivals[(j + (sandbox ? 0 : level)) % 4],
         style = sandbox ? opts.bots[j] : Math.floor(Math.random() * 4);
@@ -282,7 +313,8 @@ export function start(list, level = -1, opts = {}) {
   });
   const max = sandbox ? opts.rounds : chapters[level]?.[3] || 8;
   const cycle = () => shuffle(zones.map((_, i) => i));
-  return {
+  const board = {
+    id: crypto.randomUUID(),
     people,
     grid,
     level,
@@ -304,6 +336,24 @@ export function start(list, level = -1, opts = {}) {
           ].slice(0, max),
     logs: [],
   };
+  people.forEach((p) => {
+    const i = people.indexOf(p);
+    if (p.c === 0) p.coins += 2;
+    if (p.c === 1) grid[p.pos][i] += 2;
+    if (p.c === 2) near(p.pos).forEach((z) => grid[z][i]++);
+    if (p.c === 3) p.power = 7;
+    if (p.c === 4) {
+      grid[4][i]++;
+      p.power++;
+    }
+    if (p.c === 5) p.tape = 1;
+    if (p.c === 6) {
+      p.coins++;
+      grid[p.pos][i]++;
+    }
+    if (p.c === 7) grid[board.order[0]][i] += 2;
+  });
+  return board;
 }
 export function upgrade(g, id) {
   if (!g.offer?.includes(id)) throw Error("Módulo indisponível.");
@@ -376,6 +426,16 @@ function effects(g, i, plan, old) {
       points++;
     }
     if (p.c === 4) add[y] += 2;
+    if (p.c === 5) {
+      add[x]++;
+      add[y]++;
+      safe[x] = safe[y] = true;
+    }
+    if (p.c === 6) {
+      add[4] += 2;
+      add[x]++;
+    }
+    if (p.c === 7) add[hot] += 3;
   }
   const cost = cards[a][1] + cards[b][1],
     same = cards[a][2] === cards[b][2];
@@ -417,7 +477,24 @@ function effects(g, i, plan, old) {
       6,
       1,
       2,
+      z === p.pos ? 3 : 1,
+      p.towers?.some((t) => t === z || adj[t].includes(z)) ? 4 : 2,
+      2,
+      2 + (p.tape || 0),
+      1 + grid[z].filter((v, j) => j !== i && v > 0).length,
+      1,
+      4,
+      2 + (p.team?.length || 0),
+      g.people.some((q) => q.score > p.score) ? 4 : 2,
+      2,
+      1,
+      same ? 1 : 3,
     ][k];
+    if (k === 26) p.towers.forEach((t) => (safe[t] = true));
+    if (k === 29) add[p.pos]++;
+    if (k === 30 || (k === 35 && same)) safe[z] = true;
+    if (k === 33) add[4]++;
+    if (k === 34 && a === k) points++;
     if (k === 1 || k === 14 || event === 7) safe[z] = true;
     if (k === 2) for (const f of adj[z]) add[f]++;
     if (k === 3) loss[z] += 2;
