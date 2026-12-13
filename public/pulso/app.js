@@ -1,5 +1,16 @@
 import {
   cards,
+  kit,
+  mods,
+  modes,
+  modeInfo,
+  events,
+  eventOf,
+  hotValue,
+  styles,
+  presets,
+  upgrade,
+  families,
   crews,
   chapters,
   owner,
@@ -16,9 +27,12 @@ const $ = (s) => document.querySelector(s),
   ls = localStorage;
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-const colors = ["#f6fc56", "#ff508a", "#50f6fa", "#ff9844"],
-  photos = [12, 15, 14, 13],
-  art = [23, 6, 2, 7, 17, 8, 25, 16, 27, 19, 26, 3];
+const colors = ["#f6fc56", "#ff508a", "#50f6fa", "#ff9844", "#bc94ff"],
+  photos = [12, 15, 14, 13, 5],
+  art = [
+    23, 6, 2, 7, 17, 8, 25, 16, 27, 19, 26, 3, 20, 18, 28, 21, 10, 9, 2, 17, 22,
+    27, 5, 7,
+  ];
 const btn = (op, t, cl = "", extra = "") =>
   '<button data-do="' +
   op +
@@ -79,6 +93,297 @@ function top() {
     "</div></header>"
   );
 }
+
+const cfg = JSON.parse(ls.pArena || "null") || {
+  bots: [1, 2],
+  rounds: 8,
+  diff: 1,
+  mode: 0,
+  events: true,
+};
+let slot = Number(ls.pSlot || 0),
+  draft,
+  filter = -1;
+function selected() {
+  return kit(JSON.parse(ls["pBuild" + slot] || "null"));
+}
+function buildBtn() {
+  const b = selected(),
+    label =
+      presets.find(([, pool]) => pool.every((k) => b.pool.includes(k)))?.[0] ||
+      "Autoral";
+  return btn(
+    "garage",
+    "<span>Baralho " +
+      (slot + 1) +
+      " / " +
+      label +
+      "</span> · " +
+      mods[b.mod][0] +
+      " <em>Editar ›</em>",
+    "buildBtn",
+  );
+}
+function select(id, title, arr, v) {
+  return (
+    "<label>" +
+    title +
+    '<select id="' +
+    id +
+    '">' +
+    arr
+      .map(
+        (n, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (i === v ? "selected" : "") +
+          ">" +
+          n +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>"
+  );
+}
+function contract(p) {
+  return p.contract ? p.contract.map((i) => zones[i]).join(" + ") : "";
+}
+function arena() {
+  main.innerHTML =
+    '<section class="shell">' +
+    top() +
+    '<div class="section lab">' +
+    tag("SANDBOX / JOGO LIVRE") +
+    "<h2>Monte a disputa</h2>" +
+    (ls.pFree
+      ? btn(
+          "continue",
+          "Continuar sandbox • Rodada " + JSON.parse(ls.pFree).turn + " ›",
+          "primary",
+        )
+      : "") +
+    '<div class="columns"><div><div class="poster" style="background-image:linear-gradient(transparent,#080c17),url(img/17.webp)"><h3>' +
+    modes[cfg.mode] +
+    " / " +
+    cfg.rounds +
+    " rodadas</h3></div><p>Some mais pontos até o fim. " +
+    modeInfo[cfg.mode] +
+    "</p>" +
+    select("mode", "Regra da mesa", modes, cfg.mode) +
+    '<div class="pair">' +
+    select(
+      "rounds",
+      "Rodadas",
+      [5, 8, 12, 16],
+      [5, 8, 12, 16].indexOf(cfg.rounds),
+    ) +
+    select(
+      "events",
+      "Eventos",
+      ["Sem eventos", "Aleatórios"],
+      Number(cfg.events),
+    ) +
+    "</div>" +
+    select(
+      "contracts",
+      "Contratos secretos",
+      ["Desativados", "Ativos"],
+      Number(cfg.contracts !== false),
+    ) +
+    choose() +
+    buildBtn() +
+    "</div><div>" +
+    tag("RIVAIS / " + cfg.bots.length + " BOTS") +
+    '<div class="pair">' +
+    select("count", "Quantidade", [1, 2, 3, 4], cfg.bots.length - 1) +
+    select("diff", "Dificuldade", ["Casual", "Tática", "Elite"], cfg.diff) +
+    "</div>" +
+    cfg.bots
+      .map((s, i) => {
+        const c = [0, 1, 2, 3, 4].filter((j) => j !== hero)[i];
+        return (
+          '<div class="row">' +
+          portrait(c) +
+          select("bot" + i, crews[c][0], styles, s) +
+          "</div>"
+        );
+      })
+      .join("") +
+    "<p>Territoriais ocupam espaço. Caçadores tomam distritos rivais. Radialistas disputam o destaque. Estrategistas variam o baralho.</p>" +
+    btn("practice", "Iniciar sandbox ›", "primary") +
+    "</div></div></div></section>";
+}
+function garage() {
+  let y = dlg.scrollTop;
+  const full = draft.pool.length === 12,
+    heavy = draft.pool.filter((k) => cards[k][1] === 3).length;
+  dlg.classList.add("garage");
+  modal(
+    "Oficina de baralhos",
+    '<div class="selector">' +
+      [0, 1, 2]
+        .map((i) =>
+          btn("slot-" + i, "Baralho " + (i + 1), slot === i ? "active" : ""),
+        )
+        .join("") +
+      "</div><p>Escolha um modelo ou troque cartas. Cada espaço salva um baralho. Salve antes de mudar de espaço.</p>" +
+      '<div class="selector">' +
+      presets.map(([t], i) => btn("preset-" + i, t)).join("") +
+      "</div>" +
+      select(
+        "module",
+        "Módulo inicial",
+        mods.map((m) => m[0]),
+        draft.mod,
+      ) +
+      "<p>" +
+      mods[draft.mod][1] +
+      "</p>" +
+      '<div class="bar"><b>' +
+      draft.pool.length +
+      " / 12 cartas · " +
+      heavy +
+      " / 4 de custo 3</b>" +
+      btn(
+        "store",
+        "Salvar e usar",
+        "primary",
+        full && heavy <= 4 ? "" : "disabled",
+      ) +
+      "</div>" +
+      '<div class="selector">' +
+      ["Todas", ...families]
+        .map((t, i) => btn("filter-" + i, t, filter === i - 1 ? "active" : ""))
+        .join("") +
+      "</div>" +
+      '<div class="inventory">' +
+      cards
+        .map(([n, c, f, t], k) =>
+          filter !== -1 && filter !== f
+            ? ""
+            : btn(
+                "pick-" + k,
+                pic(art[k], "cover") +
+                  "<i>ϟ " +
+                  c +
+                  "</i>" +
+                  tag(families[f] + (draft.pool.includes(k) ? " ✓" : "")) +
+                  "<b>" +
+                  n +
+                  "</b><div>" +
+                  t +
+                  "</div>",
+                "card " + (draft.pool.includes(k) ? "included" : ""),
+              ),
+        )
+        .join("") +
+      "</div>",
+  );
+  dlg.scrollTop = y;
+}
+function improve() {
+  modal(
+    "Instale um módulo",
+    "<p>Escolha um bônus para o restante da partida. Os rivais também receberam melhorias.</p>" +
+      g.offer
+        .map((id) =>
+          btn(
+            "learn-" + id,
+            "<b>" + mods[id][0] + "</b><br>" + mods[id][1],
+            "wide boost",
+          ),
+        )
+        .join(""),
+  );
+}
+function intel() {
+  modal(
+    "Rede da cidade",
+    (g.people[me].contract
+      ? "<h3>Contrato secreto / +5</h3><p>Controle " +
+        contract(g.people[me]) +
+        " no fim da última rodada. Cada pessoa recebe um par secreto.</p>"
+      : "") +
+      "<h3>" +
+      events[eventOf(g)][0] +
+      "</h3><p>" +
+      events[eventOf(g)][1] +
+      " " +
+      (g.level === 5
+        ? "Linhas valem 5 pontos."
+        : g.level === 4
+          ? modeInfo[3]
+          : modeInfo[g.mode || 0]) +
+      "</p>" +
+      (g.turn < g.max
+        ? tag(
+            "Depois / " +
+              events[g.weather?.[g.turn] || 0][0] +
+              " • " +
+              zones[g.order[g.turn]],
+          ) +
+          "<p>" +
+          events[g.weather?.[g.turn] || 0][1] +
+          "</p>"
+        : "") +
+      g.people
+        .map(
+          (p, i) =>
+            '<div class="row">' +
+            portrait(p.c) +
+            esc(p.name) +
+            " • " +
+            (styles[p.style] || crews[p.c][0]) +
+            "</div>" +
+            (p.mods || [])
+              .map(
+                (id) =>
+                  "<p><b>" + mods[id][0] + "</b> · " + mods[id][1] + "</p>",
+              )
+              .join(""),
+        )
+        .join("") +
+      "<h3>Seu baralho</h3><p>" +
+      (g.people[me].pool || presets[0][1]).map((k) => cards[k][0]).join(" • ") +
+      "</p>",
+  );
+}
+function free() {
+  reset();
+  g = start([{ name: crews[hero][0], c: hero, build: selected() }], -2, cfg);
+  page = "board";
+  me = 0;
+  save();
+  draw();
+}
+function onConfig(e) {
+  const { id, value } = e.target,
+    v = Number(value);
+  if (id === "module") {
+    draft.mod = v;
+    garage();
+    return;
+  }
+  if (page !== "arena") return;
+  if (id === "count")
+    cfg.bots = Array.from({ length: v + 1 }, (_, i) => cfg.bots[i] ?? i);
+  else if (id.startsWith("bot")) cfg.bots[+id.slice(3)] = v;
+  else if (id === "contracts") cfg.contracts = !!v;
+  else if (id === "events") cfg.events = !!v;
+  else if (id === "rounds") cfg.rounds = [5, 8, 12, 16][v];
+  else if (id === "diff" || id === "mode") cfg[id] = v;
+  else return;
+  ls.pArena = JSON.stringify(cfg);
+  draw();
+}
+dlg.addEventListener("close", () => {
+  if (!dlg.open && dlg.classList.contains("garage")) {
+    dlg.classList.remove("garage");
+    slot = Number(ls.pSlot || 0);
+  }
+});
+
 function home() {
   room = g = null;
   me = 0;
@@ -95,7 +400,9 @@ function home() {
       "<span>01</span> Campanha solo <em>›</em>",
       ls.pSave ? "" : "primary",
     ) +
-    btn("online", "<span>02</span> Versus online <em>›</em>") +
+    btn("arena", "<span>02</span> Sandbox <em>›</em>") +
+    btn("garage", "<span>03</span> Oficina de baralhos <em>›</em>") +
+    btn("online", "<span>04</span> Versus online <em>›</em>") +
     "</nav></article><footer>" +
     tag("23°33′ S &nbsp; / &nbsp; 46°38′ O") +
     btn("art", "Personalizar fotos") +
@@ -156,6 +463,7 @@ function story() {
     c[2] +
     "</p>" +
     choose() +
+    buildBtn() +
     btn("begin", "Iniciar missão ›", "primary") +
     "</section></div></div></section>";
 }
@@ -169,6 +477,7 @@ function online() {
     esc(ls.pName || "") +
     '"></label>' +
     choose() +
+    buildBtn() +
     "<p>Se o agente já estiver em jogo, você recebe outro livre.</p>" +
     btn("create", "Criar sala privada +", "primary") +
     '<hr><label>Código do convite<input maxlength="10" id="code" value="' +
@@ -286,7 +595,7 @@ async function net(op, extra = {}) {
   }
 }
 function draw() {
-  ({ home, story, online, lobby, board })[page]();
+  ({ home, arena, story, online, lobby, board })[page]();
   apply();
 }
 function power() {
@@ -305,7 +614,8 @@ function district(row, z) {
     "tile-" + z,
     pic([3, 26, 2, 16, 25, 7, 1, 17, 27][z]) +
       '<div class="tilehead">' +
-      (hot ? "<b>◆ +2</b>" : "0" + (z + 1)) +
+      (hot ? "<b>★ +" + hotValue(g) + "</b>" : "0" + (z + 1)) +
+      (g.people[me].contract?.includes(z) ? '<i class="flag">◆</i>' : "") +
       "<span>" +
       moves.map((m, i) => (m[1] === z ? " ①②"[i + 1] : "")).join("") +
       "</span></div><strong>" +
@@ -343,7 +653,9 @@ function board() {
     tag(
       room
         ? "SALA / " + code
-        : "0" + (g.level + 1) + " / " + chapters[g.level][0],
+        : g.level === -2
+          ? "Sandbox / " + modes[g.mode]
+          : "0" + (g.level + 1) + " / " + chapters[g.level][0],
     ) +
     "<b>RODADA " +
     g.turn +
@@ -351,7 +663,23 @@ function board() {
     g.max +
     "</b>" +
     btn("log", "Histórico ›") +
-    '</div><div class="table"><aside><h3>Placar</h3><div class="ranking">' +
+    btn("intel", "Rede ›") +
+    "</div>" +
+    btn(
+      "intel",
+      "<b>" +
+        events[eventOf(g)][0] +
+        "</b> • " +
+        events[eventOf(g)][1] +
+        " <span> / " +
+        (p.mods || []).map((i) => mods[i][0]).join(" + ") +
+        "</span>" +
+        (p.contract
+          ? "<strong>◆ Contrato final +5 • " + contract(p) + "</strong>"
+          : ""),
+      "event",
+    ) +
+    '<div class="table"><aside><h3>Placar</h3><div class="ranking">' +
     g.people
       .map(
         (q, i) =>
@@ -371,12 +699,17 @@ function board() {
     '</div><div class="mission">' +
     tag("OBJETIVO") +
     "<p>" +
-    (room ? "Some mais pontos até o fim da rodada 8." : chapters[g.level][2]) +
+    (g.level === -2
+      ? modeInfo[g.mode]
+      : room
+        ? "Some mais pontos até o fim da rodada 8."
+        : chapters[g.level][2]) +
     "</p>" +
     tag("DESTAQUE") +
     "<p>" +
     zones[v] +
-    " vale +2" +
+    " vale +" +
+    hotValue(g) +
     (g.turn < g.max ? "<br>Próximo • " + zones[g.order[g.turn]] : "") +
     '</p></div></aside><section><div class="map">' +
     g.grid.map(district).join("") +
@@ -423,16 +756,18 @@ function board() {
       "boost " + (boost ? "active" : ""),
       lock || p.used ? "disabled" : "",
     ) +
-    (g.end
-      ? btn("end", "Resultado", "primary")
-      : p.plan
-        ? btn("cancel", "Editar plano", "wide")
-        : btn(
-            "send",
-            "Transmitir ›",
-            "primary",
-            moves.length === 2 && power() >= 0 ? "" : "disabled",
-          )) +
+    (g.offer
+      ? btn("upgrade", "Escolher módulo", "primary")
+      : g.end
+        ? btn("end", "Resultado", "primary")
+        : p.plan
+          ? btn("cancel", "Editar plano", "wide")
+          : btn(
+              "send",
+              "Transmitir ›",
+              "primary",
+              moves.length === 2 && power() >= 0 ? "" : "disabled",
+            )) +
     '</aside></div><div class="hand">' +
     p.hand
       .map((k) =>
@@ -441,7 +776,9 @@ function board() {
           pic(art[k], "cover") +
             "<i>ϟ " +
             cards[k][1] +
-            "</i><b>" +
+            "</i>" +
+            tag(families[cards[k][2]]) +
+            "<b>" +
             cards[k][0] +
             "</b><div>" +
             cards[k][3] +
@@ -477,7 +814,21 @@ function report(l) {
           "</b><br>" +
           d.moves.map(([k, z]) => cards[k][0] + " → " + zones[z]).join("<br>") +
           "<br>" +
-          tag(d.owned + " distritos / " + d.bonus + " linhas") +
+          tag(
+            d.owned +
+              " distritos • " +
+              d.bonus +
+              " linhas" +
+              (d.route !== undefined
+                ? " (+" +
+                  d.route +
+                  ") • destaque +" +
+                  d.spotlight +
+                  " • extras +" +
+                  d.extra +
+                  (d.contract ? " • contrato +5" : "")
+                : ""),
+          ) +
           "</div><strong>+" +
           d.gain +
           "</strong></div>",
@@ -507,7 +858,7 @@ async function reveal() {
           node = document.createElement("span");
         node.className = "echo";
         node.style.setProperty("--p", colors[g.people[j].c]);
-        node.style.top = 8 + 20 * j + "%";
+        node.style.top = 3 + 19 * j + "%";
         node.textContent = crews[g.people[j].c][0] + " / " + cards[k][0];
         tiles[z].append(node);
         setTimeout(() => node.remove(), 850);
@@ -522,8 +873,12 @@ async function reveal() {
     "Sinais revelados",
     report(g.logs[0]) +
       btn(
-        g.end ? "end" : "close",
-        g.end ? "Ver resultado" : "Próxima rodada →",
+        g.offer ? "upgrade" : g.end ? "end" : "close",
+        g.offer
+          ? "Escolher módulo ›"
+          : g.end
+            ? "Ver resultado"
+            : "Próxima rodada ›",
         "primary",
       ),
   );
@@ -536,23 +891,46 @@ function end() {
     "<p>Liderança • " +
       g.end.map((i) => esc(g.people[i].name)).join(" + ") +
       "</p>" +
-      (!room ? "<p>" + chapters[g.level][2] + "</p>" : "") +
+      (g.people[me].contract
+        ? "<h3>Contratos finais</h3>" +
+          g.people
+            .map(
+              (p, i) =>
+                "<p>" +
+                esc(p.name) +
+                " • " +
+                contract(p) +
+                " <b>+" +
+                g.logs[0].details[i].contract +
+                "</b></p>",
+            )
+            .join("")
+        : "") +
+      (g.level >= 0 ? "<p>" + chapters[g.level][2] + "</p>" : "") +
       (won && !room && g.level === 5
         ? "<p>Ao amanhecer, milhões de nomes voltam à rede. Nos telhados, os rádios tocam a mesma música. Pela primeira vez, a cidade se lembra.</p>"
         : "") +
-      (room
-        ? me
-          ? "Aguardando revanche do anfitrião…"
-          : btn("again", "Revanche", "primary")
-        : btn(
-            won && g.level < 5 ? "next" : "retry",
-            won && g.level < 5 ? "Próxima missão" : "Rejogar missão",
-            "primary",
-          )) +
+      (g.level === -2
+        ? btn("fresh", "Revanche", "primary") +
+          btn("arena", "Configurar sandbox", "wide")
+        : room
+          ? me
+            ? "Aguardando revanche do anfitrião…"
+            : btn("again", "Revanche", "primary")
+          : btn(
+              won && g.level < 5 ? "next" : "retry",
+              won && g.level < 5 ? "Próxima missão" : "Rejogar missão",
+              "primary",
+            )) +
       btn("home", "Menu principal", "wide"),
   );
 }
 function save() {
+  if (g.level === -2) {
+    if (g.end) ls.removeItem("pFree");
+    else ls.pFree = JSON.stringify(g);
+    return;
+  }
   if (g.win) {
     ls["pass" + g.level] = 1;
     ls.pUnlock = Math.max(+(ls.pUnlock || 0), Math.min(5, g.level + 1));
@@ -562,13 +940,14 @@ function save() {
 }
 function solo() {
   reset();
-  g = start([{ name: crews[hero][0], c: hero }], level);
+  g = start([{ name: crews[hero][0], c: hero, build: selected() }], level);
   me = 0;
   page = "board";
   save();
   draw();
 }
 function send() {
+  if (g.offer) return improve();
   if (moves.length !== 2 || power() < 0) return;
   const a = { moves, boost, turn: g.turn };
   if (room) return net("plan", a);
@@ -584,7 +963,7 @@ function send() {
 function help() {
   modal(
     "Como jogar",
-    "<h3>01 / Planeje em segredo</h3><p>Escolha duas cartas diferentes, uma por vez. Toque na carta e depois na foto do distrito. Pode usar as duas no mesmo lugar. Toque na ordem para desfazer. Transmita quando estiver pronto.</p><h3>02 / Dispute o sinal</h3><p>Cada número é a influência de alguém, na ordem e cor do placar. O maior número controla o distrito. Empate deixa o lugar neutro. A influência permanece, até 12 por pessoa. Vizinhos só contam na horizontal e vertical.</p><h3>03 / Pontue toda rodada</h3><p>Cada distrito controlado rende 1 ponto. O destaque rende mais 2. Cada linha ou coluna completa soma mais 3, salvo regra da missão. Quem somar mais pontos vence. Empates dividem a vitória.</p><h3>04 / Use seu agente</h3><p>A habilidade especial é opcional e só vale uma vez na partida. As cartas consideram o mapa no início da rodada. Ganhos e perdas se somam antes dos limites. Firewall bloqueia todas as perdas daquele alvo.</p><p>Receba 5 de energia por rodada e guarde sobras até o limite de 7 no total. Cartas usadas dão espaço a duas novas. Na campanha, o jogo salva neste navegador a cada rodada.</p>" +
+    "<h3>01 / Planeje em segredo</h3><p>Escolha duas cartas diferentes, uma por vez. Toque na carta e depois na foto do distrito. Pode usar as duas no mesmo lugar. Toque na ordem para desfazer. Transmita quando estiver pronto.</p><h3>02 / Dispute o sinal</h3><p>Cada número é a influência de alguém, na ordem e cor do placar. O maior número controla o distrito. Empate deixa o lugar neutro. A influência permanece, até 12 por pessoa. Vizinhos só contam na horizontal e vertical.</p><h3>03 / Pontue toda rodada</h3><p>Cada distrito controlado rende 1 ponto. O destaque rende mais 2. Cada linha ou coluna completa soma mais 3, salvo regra da missão. Quem somar mais pontos vence. Empates dividem a vitória.</p><h3>04 / Use seu agente</h3><p>A habilidade especial é opcional e só vale uma vez na partida. As cartas consideram o mapa no início da rodada. Ganhos e perdas se somam antes dos limites. Firewall bloqueia as perdas causadas por rivais naquele alvo. Eventos e módulos alteram essas regras. Os dois losangos amarelos do contrato indicam os distritos que você deve dominar no fim para ganhar 5 pontos. Toque em Rede para consultar os efeitos. Na campanha e no sandbox você escolhe um módulo depois das rodadas 2, 5 e 9 se houver uma próxima rodada. No versus vale só o módulo inicial.</p><p>Receba 5 de energia por rodada e guarde sobras até o limite de 7 no total. Cartas usadas dão espaço a duas novas. Na campanha, o jogo salva neste navegador a cada rodada.</p>" +
       btn("close", "Entendi", "primary"),
   );
 }
@@ -598,7 +977,7 @@ function audioMenu() {
 function photoMenu() {
   modal(
     "Fotos locais",
-    '<p>Escolha imagens que você pode usar. Elas ficam neste dispositivo. Para as cartas, selecione até 12 arquivos na ordem do baralho.</p><label>Capa<input type="file" accept="image/*" id="banner"></label><label>Cartas<input type="file" accept="image/*" multiple id="custom"></label>' +
+    '<p>Escolha imagens que você pode usar. Elas ficam neste dispositivo. Para as cartas, selecione até 24 arquivos na ordem do baralho.</p><label>Capa<input type="file" accept="image/*" id="banner"></label><label>Cartas<input type="file" accept="image/*" multiple id="custom"></label>' +
       btn("restore", "Restaurar fotos originais", "wide"),
   );
 }
@@ -611,10 +990,10 @@ function apply() {
   });
 }
 document.onchange = async (e) => {
-  if (!["banner", "custom"].includes(e.target.id)) return;
+  if (!["banner", "custom"].includes(e.target.id)) return onConfig(e);
   try {
     let i = 0;
-    for (const f of [...e.target.files].slice(0, 12)) {
+    for (const f of [...e.target.files].slice(0, 24)) {
       const bitmap = await createImageBitmap(f),
         c = document.createElement("canvas");
       c.width = Math.min(bitmap.width, e.target.id === "banner" ? 1440 : 500);
@@ -692,6 +1071,74 @@ document.onclick = async (e) => {
       reset();
       page = "home";
       break;
+    case "garage":
+      if ($("#name")) {
+        ls.pName = $("#name").value;
+        code = $("#code").value;
+      }
+      draft = selected();
+      filter = -1;
+      dlg.scrollTop = 0;
+      return garage();
+    case "slot":
+      slot = n;
+      draft = selected();
+      return garage();
+    case "preset":
+      draft = kit({ pool: presets[n][1], mod: presets[n][2] });
+      filter = -1;
+      return garage();
+    case "filter":
+      filter = n - 1;
+      return garage();
+    case "pick":
+      if (draft.pool.includes(n)) draft.pool.splice(draft.pool.indexOf(n), 1);
+      else if (draft.pool.length < 12) draft.pool.push(n);
+      else {
+        dlg.querySelector(".bar b").textContent =
+          "Remova uma carta antes de incluir outra.";
+        return;
+      }
+      return garage();
+    case "store":
+      ls["pBuild" + slot] = JSON.stringify(kit(draft));
+      ls.pSlot = slot;
+      dlg.close();
+      toast("Baralho " + (slot + 1) + " equipado");
+      break;
+    case "arena":
+      dlg.close();
+      page = "arena";
+      break;
+    case "practice":
+      if (ls.pFree)
+        return modal(
+          "Substituir sandbox?",
+          "<p>Seu progresso na campanha fica preservado.</p>" +
+            btn("fresh", "Nova disputa", "primary"),
+        );
+    case "fresh":
+      dlg.close();
+      return free();
+    case "continue":
+      reset();
+      me = 0;
+      g = JSON.parse(ls.pFree);
+      hero = g.people[0].c;
+      page = "board";
+      draw();
+      if (g.offer) improve();
+      return;
+    case "intel":
+      return intel();
+    case "upgrade":
+      return improve();
+    case "learn":
+      upgrade(g, n);
+      dlg.close();
+      save();
+      sound.sound("ready");
+      break;
     case "story":
       page = "story";
       break;
@@ -702,6 +1149,7 @@ document.onclick = async (e) => {
       reset();
       g = JSON.parse(ls.pSave);
       level = g.level;
+      if (g.offer) improve();
       hero = g.people[0].c;
       me = 0;
       page = "board";
@@ -737,6 +1185,7 @@ document.onclick = async (e) => {
       return net(op === "join" && ls["k" + code] ? "state" : op, {
         name: ls.pName,
         c: hero,
+        build: selected(),
       });
     case "start":
     case "again":

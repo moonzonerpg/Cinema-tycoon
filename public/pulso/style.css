@@ -817,3 +817,304 @@ output:not(:empty) {
     margin-top: 12px;
   }
 }
+
+.columns,
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.pair {
+  gap: 12px;
+}
+.lab {
+  max-width: 875px;
+}
+.lab .poster {
+  height: 100px;
+}
+.lab .row label {
+  flex: 1;
+}
+.lab p,
+.garage p {
+  font-size: 14px;
+  margin: 11px 0;
+}
+select {
+  display: block;
+  width: 100%;
+  background: #111a2a;
+  color: white;
+  border: 1px solid #43546d;
+  font: bold 15px Arial;
+  padding: 10px;
+  margin: 5px 0 10px;
+  cursor: pointer;
+}
+.lab .row select {
+  margin-bottom: 0;
+}
+.buildBtn {
+  width: 100%;
+  color: var(--y);
+  border: 1px solid #848c4b;
+  text-align: left;
+  font-size: 14px;
+  margin: 4px auto 10px;
+}
+.buildBtn em {
+  font: bold 14px Arial;
+}
+.buildBtn span {
+  color: white;
+}
+.garage {
+  width: min(940px, 96vw);
+  max-height: 92dvh;
+}
+.selector,
+.bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.selector button {
+  flex: auto;
+  padding: 9px;
+  font-size: 14px;
+}
+.bar {
+  position: sticky;
+  background: #0a101ef7;
+  top: -20px;
+  padding: 9px 0;
+  z-index: 5;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #45566a;
+}
+.bar .primary {
+  margin: 0;
+  width: auto;
+  font-size: 18px;
+  padding: 10px 18px;
+}
+.inventory {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-top: 15px;
+}
+.inventory .card {
+  opacity: 0.7;
+}
+.inventory .included,
+.inventory .card:hover {
+  opacity: 1;
+  border: 1px solid var(--y);
+  box-shadow: 0 2px var(--y);
+}
+.inventory .included small {
+  color: var(--y);
+}
+.inventory .card:hover {
+  transform: none;
+}
+.card small {
+  color: #9aacc8;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.event {
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 8px;
+  font: 14px Arial;
+  color: #dceafa;
+  background: linear-gradient(90deg, #083b48, #101625 54%, #1e2140);
+  border-left: 3px solid #38e7f0;
+}
+.event b {
+  color: #5af7f9;
+}
+.event span {
+  color: var(--y);
+}
+.agents {
+  gap: 5px;
+}
+.agents button {
+  font-size: 14px;
+}
+.agents .avatar {
+  height: 74px;
+}
+.game .echo {
+  font-size: 14px;
+}
+.ranking .row {
+  padding: 7px 0;
+}
+@media (max-width: 720px) {
+  .columns {
+    display: block;
+  }
+  .lab .poster {
+    display: none;
+  }
+  .lab select {
+    padding: 7px;
+  }
+  .lab .row {
+    padding: 4px 0;
+  }
+  .inventory {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .bar {
+    top: -13px;
+    font-size: 12px;
+  }
+  .garage {
+    padding: 12px;
+  }
+  .bar .primary {
+    font-size: 15px;
+    padding: 7px;
+  }
+  .event {
+    font-size: 12px;
+    padding: 5px;
+    margin-bottom: 4px;
+  }
+  .event span {
+    display: none;
+  }
+  .status button {
+    font-size: 11px;
+    padding: 5px 3px;
+  }
+  .status small {
+    max-width: 28%;
+  }
+  .values b {
+    min-width: 15px;
+    font-size: 11px;
+  }
+  .ranking .row {
+    padding: 0;
+    gap: 2px;
+  }
+  .ranking .row strong {
+    font-size: 17px;
+  }
+  .ranking .row small {
+    font-size: 8px;
+  }
+  .ranking {
+    gap: 4px;
+  }
+  .card small {
+    font-size: 10px;
+  }
+  .game .echo {
+    font-size: 11px;
+  }
+  .selector button {
+    font-size: 12px;
+  }
+  .agents button {
+    font-size: 12px;
+  }
+  .home article {
+    padding: 12px 0;
+  }
+}
+@media (max-width: 360px) {
+  .values b {
+    min-width: 13px;
+    font-size: 10px;
+  }
+  .values {
+    gap: 1px;
+  }
+  .status b {
+    font-size: 13px;
+  }
+  .tile strong {
+    font-size: 15px;
+  }
+}
+
+.event strong {
+  color: var(--y);
+  margin-left: 16px;
+  display: inline-block;
+}
+.flag {
+  background: #141425;
+  color: var(--y);
+  padding: 2px 5px;
+  font: 15px Arial;
+}
+.tilehead {
+  gap: 2px;
+}
+.tilehead span {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .event strong {
+    margin: 3px 0 0;
+    display: block;
+  }
+  .tilehead span {
+    font-size: 13px;
+  }
+  .flag {
+    font-size: 12px;
+    padding: 1px 2px;
+  }
+  .home nav {
+    margin-top: 17px;
+  }
+}
+@media (max-height: 810px) and (min-width: 981px) {
+  .game .row {
+    padding: 4px 0;
+  }
+  .game .avatar {
+    width: 32px;
+    height: 35px;
+  }
+  .table aside {
+    padding: 9px;
+  }
+  .mission p {
+    margin: 4px 0 8px;
+  }
+  .cover {
+    height: 8vh;
+  }
+  .tile {
+    height: 14.8vh;
+    min-height: 100px;
+  }
+  .game .card div {
+    font-size: 13px;
+  }
+  .hand {
+    margin-top: 10px;
+  }
+  .game header {
+    height: 43px;
+  }
+  .game .event {
+    margin-bottom: 6px;
+  }
+  .game .status {
+    margin: 5px 0;
+  }
+}

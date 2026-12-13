@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { start, validate, resolve } from "../public/pulso/game.js";
+import { start, validate, resolve, kit } from "../public/pulso/game.js";
 import { init, command, view, configureStudio } from "./simulation.js";
 
 import * as games from "./games.js";
@@ -352,12 +352,13 @@ async function pulso(tx, d) {
         throw Error("Sala cheia ou já em jogo.");
       const name = label(d.name, 16);
       if (!name) throw Error("Informe um apelido.");
-      let choices = [0, 1, 2, 3].filter(
+      let choices = [0, 1, 2, 3, 4].filter(
         (c) => !s.members.some((m) => m.c === c),
       );
       i =
         s.members.push({
           name,
+          build: kit(d.build),
           c: choices.includes(d.c) ? d.c : choices[0],
           key: token(),
         }) - 1;
@@ -395,6 +396,10 @@ async function pulso(tx, d) {
     if (game)
       game.people.forEach((p, j) => {
         delete p.deck;
+        if (i !== j) {
+          delete p.pool;
+          if (!game.end) delete p.contract;
+        }
         if (i !== j) {
           delete p.hand;
           p.plan = !!p.plan;
