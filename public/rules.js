@@ -168,7 +168,7 @@ export const publishers = [
   ["Vento", 0.55, 1],
   ["Distribuição própria", 0.92, 0.86],
 ];
-export const years = [1985, 1995, 2005, 2025];
+export const years = Array.from({ length: 42 }, (_, i) => 1985 + i);
 export function contains(r, x, y) {
   return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
@@ -233,7 +233,10 @@ export function platformDemand(w, p, g) {
         sum +
         reach *
           (genres.includes(g.genre) ? 1.25 : 1) *
-          Math.min(2.4, (price / g.price) ** 1.45)
+          Math.min(
+            2.4,
+            ((price * (g.model === 1 ? 1.25 : 1)) / g.price) ** 1.45,
+          )
       );
     }, 0) /
     (1 + 0.36 * (g.targets.length - 1))

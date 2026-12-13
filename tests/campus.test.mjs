@@ -76,3 +76,52 @@ test("Research and manufacturing lead to retail and subscription income", () => 
   assert.ok(p.pass.subs > 0 && game.sold > 0);
   assert.equal(game.sold + game.stock, 1000);
 });
+import { historyGames, schedule } from "../public/chronicle.js";
+test("Calendar has distinct launches and resolves an expired challenge", () => {
+  assert.equal(
+    new Set(historyGames.map((g) => g.year * 52 + g.slot)).size,
+    historyGames.length,
+  );
+  const { act, p, state } = setup(1, false);
+  const target = schedule(state.city)[0];
+  act("challenge", { id: target.due });
+  for (let i = 0; i < target.due + 5; i++) act("step");
+  assert.equal(p.results.length, 1);
+  assert.ok(
+    state.city.games.some((g) => g.title === target.title && g.year === 2025),
+  );
+});
+test("Two staffed rooms develop concurrently and regional sales reconcile", () => {
+  const { act, p, state } = setup(1, false);
+  assert.throws(() => act("switchTeam"));
+  act("build", { id: 0, x: 5, y: 5, w: 3, h: 3 });
+  act("furnish", { id: 0, x: 6, y: 6 });
+  act("hire", { id: 12 });
+  act("assign", { id: 12, x: 6, y: 6 });
+  const data = {
+    title: "Aurora",
+    genre: 0,
+    theme: 0,
+    targets: [0],
+    audience: 1,
+    size: 0,
+    features: [],
+    engine: 0,
+    focus: [9, 8, 7, 6, 4, 4],
+  };
+  act("new", data);
+  act("switchTeam");
+  act("new", { ...data, title: "Boreal" });
+  act("step");
+  assert.ok(p.project.progress > 0 && p.second.progress > 0);
+  for (let i = 0; i < 24; i++) act("step");
+  act("ship", { price: 30, publisher: 0, format: 1, ask: 0 });
+  act("step");
+  const game = state.city.games.find((g) => g.title === "Boreal");
+  assert.ok(game.sold > 0);
+  assert.equal(
+    game.regional.reduce((a, b) => a + b),
+    game.sold,
+  );
+  assert.equal(p.second.title, "Aurora");
+});

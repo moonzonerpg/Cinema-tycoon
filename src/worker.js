@@ -3,7 +3,7 @@ import { init, command, view, configureStudio } from "./simulation.js";
 
 import * as games from "./games.js";
 import * as campus from "./campus.js";
-const VERSION = "2.0.0";
+const VERSION = "3.0.0";
 function initialize(state) {
   if (state.campus) campus.init(state);
   else if (state.games) games.init(state);
@@ -150,7 +150,12 @@ export class Room extends DurableObject {
         if (data.campus) member.founder = campus.founder(data);
         state = {
           campus: data.games === true && data.campus === true,
-          year: [1985, 1995, 2005, 2025].includes(data.year) ? data.year : 1995,
+          year:
+            Number.isInteger(data.year) &&
+            data.year >= 1985 &&
+            data.year <= 2026
+              ? data.year
+              : 1995,
           games: data.games === true,
           players: [member],
           created: Date.now(),

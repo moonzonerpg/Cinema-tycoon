@@ -160,8 +160,34 @@ function tree(x, y, n) {
     const a = 20 - i * 3,
       b = v - 28 - i * 13 - n;
     oval(u, b, a, a * 0.87, "#317753");
-    oval(u - 2, b - 4, a * 0.92, a * 0.8, i === 2 ? "#80bc57" : "#55a455");
-    oval(u - 6, b - 9, a * 0.55, a * 0.42, i === 2 ? "#b1d96a" : "#79bd56");
+    oval(
+      u - 2,
+      b - 4,
+      a * 0.92,
+      a * 0.8,
+      week % 52 >= 39
+        ? "#7cad9e"
+        : week % 52 >= 26
+          ? i === 2
+            ? "#ffbc52"
+            : "#d07636"
+          : i === 2
+            ? "#80bc57"
+            : "#55a455",
+    );
+    oval(
+      u - 6,
+      b - 9,
+      a * 0.55,
+      a * 0.42,
+      week % 52 >= 39
+        ? "#e1f4fe"
+        : week % 52 >= 26
+          ? "#ffc66b"
+          : i === 2
+            ? "#b1d96a"
+            : "#79bd56",
+    );
   }
 }
 function object(f) {
@@ -178,9 +204,9 @@ function object(f) {
     b(0.44, 0.74, 0.1, 0.1, 0, 10, "#424957");
     b(0.29, 0.62, 0.45, 0.34, 9, 5, "#485a70");
     const a = p.staff.find((t) => t.id === f.staff);
-    if (a) {
+    if (a && !walking.has(a.id)) {
       const [u, v] = point(x + 0.5, y + 0.74, 10);
-      avatar(c, a, u, v, 0.85, true, Math.sin(frame / 3 + x) * 2);
+      avatar(c, a, u, v, 0.85, frame % 210 < 55, Math.sin(frame / 3 + x) * 2);
     }
     b(0.29, 0.91, 0.43, 0.08, 11, 11, "#57677b", "#34455c");
   } else if (item === 1) {
@@ -221,7 +247,119 @@ function object(f) {
         );
   }
 }
+// Walkable breaks use the same one-tile doors as the floor plan.
+let walks = [],
+  walking = new Map(),
+  week = 0;
+function routes() {
+  const key = (x, y) => y * p.width + x;
+  const obstacles = new Set(p.furniture.map((f) => key(f.x, f.y)));
+  const destinations = p.furniture.filter((f) => f.item === 4 || f.item === 1);
+  const crossing = (x, y, nx, ny) => {
+    const from = roomAt(p, x, y),
+      to = roomAt(p, nx, ny);
+    if (from === to) return true;
+    return [from, to].every(
+      (r) => !r || (nx === x ? x === r.x + 1 : y === r.y + 1),
+    );
+  };
+  walks = [];
+  for (const f of p.furniture) {
+    if (f.staff == null || !destinations.length) continue;
+    const queue = [{ x: f.x, y: f.y, path: [f] }],
+      visited = new Set([key(f.x, f.y)]);
+    for (const { x, y, path } of queue) {
+      if (
+        path.length > 1 &&
+        destinations.some(
+          (d) =>
+            Math.abs(d.x - x) + Math.abs(d.y - y) === 1 &&
+            roomAt(p, d.x, d.y) === roomAt(p, x, y),
+        )
+      ) {
+        walks.push({ staff: f.staff, path });
+        break;
+      }
+      for (const [nx, ny] of [
+        [x + 1, y],
+        [x - 1, y],
+        [x, y + 1],
+        [x, y - 1],
+      ]) {
+        const id = key(nx, ny);
+        if (
+          nx < 0 ||
+          ny < 0 ||
+          nx >= p.width ||
+          ny >= p.height ||
+          obstacles.has(id) ||
+          visited.has(id) ||
+          !crossing(x, y, nx, ny)
+        )
+          continue;
+        visited.add(id);
+        queue.push({ x: nx, y: ny, path: [...path, { x: nx, y: ny }] });
+      }
+    }
+  }
+}
+function updateWalks() {
+  walking.clear();
+  if (mode || !walks.length) return;
+  const i = Math.floor(frame / 220) % walks.length;
+  const { staff, path } = walks[i];
+  const time = frame % 220;
+  const duration = Math.min(76, (path.length - 1) * 6);
+  if (time < 40 || time > 40 + duration * 2 + 16) return;
+  const t =
+    Math.min(
+      1,
+      (time - 40) / duration,
+      (40 + duration * 2 + 16 - time) / duration,
+    ) *
+    (path.length - 1);
+  const a = path[Math.floor(t)],
+    b = path[Math.ceil(t)],
+    k = t % 1;
+  walking.set(staff, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+}
+function street(Y) {
+  for (let i = 0; i < 8; i++) {
+    const dir = i % 2 ? -1 : 1;
+    const x = (((frame * 0.19 + i * 11) % 64) - 26) * dir + 5,
+      y = Y + (dir === 1 ? 2.55 : 4.55);
+    const palette = [
+      ["#ffd082", "#e47e42"],
+      ["#faf6e7", "#93aaba"],
+      ["#90d9df", "#3a938e"],
+      ["#f18b78", "#b34747"],
+    ][i % 4];
+    box(x, y, 1.92, 0.91, -12, 12, palette[0], palette[1], "#384659");
+    box(x + 0.4, y + 0.08, 1.02, 0.75, 0, 11, palette[0], "#427385", "#285171");
+    for (const i of [0.38, 1.56]) {
+      oval(...point(x + i, y + 0.92, -9), 5, 6, "#243746");
+      oval(...point(x + i, y + 0.92, -9), 2, 3, "#a4b7c1");
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = base.staff[i];
+    const x = (((frame * 0.046 + i * 9) % 42) - 16) * (i % 2 ? -1 : 1) + 6;
+    const [u, v] = point(x, Y + 1.4, -11);
+    oval(u, v, 8, 4, "#162b3c33");
+    avatar(
+      c,
+      a,
+      u,
+      v - Math.abs(Math.sin(frame * 0.5 + i)) * 1.8,
+      0.75,
+      i % 2 === 0,
+      Math.sin(frame * 0.5 + i) * 3,
+    );
+  }
+}
+
 function paint() {
+  updateWalks();
   const W = innerWidth,
     H = innerHeight,
     dpr = Math.min(devicePixelRatio, 2);
@@ -233,7 +371,9 @@ function paint() {
     canvas.height = Math.round(H * dpr);
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.fillStyle = "#91c978";
+  c.fillStyle = ["#91c978", "#a7cd70", "#d7b96e", "#c5dace"][
+    Math.floor((week % 52) / 13)
+  ];
   c.fillRect(0, 0, W, H);
   const intro = p === base,
     small = W < 720;
@@ -278,13 +418,8 @@ function paint() {
     tree(-3, j, j % 4);
     tree(X + 3, j, j % 4);
   }
-  for (let x = 0; x < X; x += 7) {
-    const y = Y + 2.55;
-    box(x, y, 1.92, 0.91, -12, 13, "#f5af46", "#de6646", "#b4423c");
-    box(x + 0.4, y + 0.08, 1.02, 0.75, 1, 11, "#ffbe6b", "#427385", "#285171");
-    for (let i of [0.38, 1.56])
-      oval(...point(x + i, y + 0.92, -9), 5, 6, "#243746");
-  }
+  street(Y);
+  tile(0.4, 0.45, X + 0.2, Y + 0.15, -11, "#21343e32");
   box(0, 0, X, Y, -12, 12, "#f4e9d3", "#a28a78", "#846f66");
   for (let x = 0; x < X; x++)
     for (let y = 0; y < Y; y++) {
@@ -313,6 +448,19 @@ function paint() {
       if (r && x === r.x + r.w - 1)
         box(x + 0.92, y, 0.08, 1, 0, 6, "#fff8de", "#b5987a");
     }
+  for (const [id, pos] of walking) {
+    const [u, v] = point(pos.x + 0.5, pos.y + 0.5);
+    oval(u, v, 9, 4, "#20293a33");
+    avatar(
+      c,
+      p.staff.find((a) => a.id === id),
+      u,
+      v - Math.abs(Math.sin(frame * 0.55)) * 2,
+      0.86,
+      true,
+      3 * Math.sin(frame * 0.55),
+    );
+  }
   if (hover && mode) {
     const x = start ? Math.min(start.x, hover.x) : hover.x,
       y = start ? Math.min(start.y, hover.y) : hover.y;
@@ -380,8 +528,10 @@ function locate(e) {
     y = Math.floor(v - u);
   return x >= 0 && y >= 0 && x < p.width && y < p.height ? { x, y } : null;
 }
-export function show(company) {
+export function show(company, now = 0) {
+  week = now;
   p = company || base;
+  routes();
   paint();
 }
 export function tool(t) {
@@ -447,8 +597,13 @@ export function bind(action) {
 }
 window.addEventListener("resize", paint);
 setInterval(() => {
-  if (!document.hidden && !drag) {
+  if (
+    !document.hidden &&
+    !drag &&
+    !document.querySelector("dialog").open &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
     frame++;
     paint();
   }
-}, 160);
+}, 80);

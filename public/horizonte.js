@@ -1,3 +1,5 @@
+import { historyGames, schedule, companies } from "./chronicle.js";
+import * as S from "./strategy.js";
 import * as R from "./rules.js";
 import { show, avatar, bind, camera, tool, colors } from "./office.js";
 const main = document.querySelector("main"),
@@ -123,6 +125,15 @@ async function request(action, data = {}, target = session) {
       ].includes(data.op)
     )
       openPage(current);
+    if (["choice", "switchTeam", "qa", "ad"].includes(data.op))
+      openPage("create");
+    if (data.op === "claim") openPage("career");
+    if (data.op === "challenge") dialog("Disputa marcada", timeline());
+    if (["sale", "localize", "port", "dlc"].includes(data.op)) dossier(data.id);
+    if (data.op === "step" && p.project?.decision !== undefined && speed) {
+      speed = 0;
+      openPage("create");
+    }
     if (data.op === "ship") {
       speed = 0;
       openPage("catalog");
@@ -142,6 +153,8 @@ async function request(action, data = {}, target = session) {
 const play = (op, data = {}) => request("play", { op, week: w.week, ...data });
 
 const paths = {
+  career:
+    "M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v3q0 4 5 4m9-7h4v3q0 4-5 4m-4 2v6m-5 1h10",
   build: "M3 21h18M5 21V9l7-6 7 6v12M9 21v-7h6v7",
   furniture: "M5 12V4h14v8M3 12h18v5H3zM5 17v4m14-4v4",
   team: "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21v-3q7-8 14 0v3M16 5q6 3 0 7m2 3q4 1 4 6",
@@ -173,6 +186,7 @@ const pages = {
   market: "Mercado",
   industry: "Indústria",
   finance: "Finanças",
+  career: "Carreira",
 };
 const grid = (html) => '<div class="grid">' + html + "</div>";
 const badge = (t) => '<span class="badge">' + t + "</span>";
@@ -211,6 +225,23 @@ function dialog(title, body, op = "", submit = "Confirmar") {
 modal.onclose = () => {
   if (p) render();
 };
+let startYear = 1995;
+function chooseYear() {
+  const y = main.querySelector("#startYear");
+  startYear = Number(y.value);
+  const games = historyGames.filter((g) => g.year === startYear);
+  document.querySelector("#era").innerHTML =
+    '<div class="between"><div><small>Escolha sua época</small><h2>' +
+    startYear +
+    '</h2></div><div class="covers">' +
+    games.slice(0, 3).map(cover).join("") +
+    "</div><p>" +
+    games
+      .slice(0, 3)
+      .map((g) => esc(g.title))
+      .join(" · ") +
+    "</p>";
+}
 function menu() {
   session = room = w = p = null;
   speed = 0;
@@ -220,15 +251,22 @@ function menu() {
   camera(0);
   show();
   main.innerHTML =
-    '<div class="start"><section class="intro"><div class="brand"></div><small>Simulador de estúdio de jogos</small><h1>Estúdio<br><span>Horizonte</span></h1>' +
+    '<div class="start"><section class="intro"><div class="brand"></div><small>Edição histórica · 1985 a 2026</small><h1>Estúdio<br><span>Horizonte</span></h1>' +
     primary("solo", icon("plus") + " Nova carreira") +
     (saves.length ? btn("resume", icon("play") + " Continuar") : "") +
     btn("online", icon("team") + " Jogar online") +
+    btn("archive", icon("catalog") + " Arquivo histórico") +
     btn("help", icon("help") + " Como jogar") +
     row(
       '<a href="/empire">Pixel Empire</a> · <a href="/cinema">Cinema Tycoon</a>',
     ) +
-    "</section></div>";
+    '</section></div><section class="menuSeason stack"><div class="stack" id="era"></div><input aria-label="Ano de início" id="startYear" type="range" min="1985" max="2026" value="' +
+    startYear +
+    '"><div class="between"><small>1985</small>' +
+    btn("solo", "Começar neste ano", "", "orange") +
+    "<small>2026</small></div></section>";
+  main.querySelector("#startYear").oninput = chooseYear;
+  chooseYear();
 }
 const symbols = ["★", "◆", "✿", "▲", "◉", "☀"];
 function setup(op) {
@@ -257,13 +295,20 @@ function setup(op) {
             'minlength="12" maxlength="12"',
           )
         : grid(
-            select("Ano inicial", "year", R.years, 1) +
+            select("Ano inicial", "year", R.years, startYear - 1985) +
               select("Dificuldade", "difficulty", [
                 "Normal • 165 mil",
                 "Tranquila • 350 mil",
                 "Desafio • 85 mil",
               ]),
           )) +
+      select(
+        "Estratégia do estúdio",
+        "identity",
+        S.identities.map((a) => a[0]),
+      ) +
+      '<div id="pathInfo" class="muted"></div>' +
+      (join ? "" : '<div class="season-preview" id="season"></div>') +
       select("Primeira sede", "empty", [
         "Escritório mobiliado • custo descontado do caixa",
         "Terreno vazio • construir do zero",
@@ -281,6 +326,18 @@ function setup(op) {
     const seal = document.querySelector("#seal");
     seal.textContent = symbols[a.emblem] + " " + (a.name || "Empresa");
     seal.style.color = colors[a.color];
+    document.querySelector("#pathInfo").textContent =
+      S.identities[a.identity][1];
+    if (!join)
+      document.querySelector("#season").innerHTML =
+        "<small>Na disputa em " +
+        R.years[a.year] +
+        "</small><p>" +
+        historyGames
+          .filter((g) => g.year === R.years[a.year])
+          .map((g) => esc(g.title))
+          .join(" · ") +
+        "</p>";
   };
   form.oninput();
 }
@@ -321,6 +378,26 @@ function progress(g) {
   );
 }
 function tasks() {
+  const available = S.goals(p).filter(
+    (v, i) => v >= S.missions[i][2] && !p.claimed.includes(i),
+  ).length;
+  return (
+    (p.project?.decision != null
+      ? btn("create", "Reunião pendente", "", "orange")
+      : "") +
+    studioTasks() +
+    (available
+      ? btn("career", available + " recompensa(s) disponível(is)", "", "orange")
+      : "") +
+    (p.second
+      ? btn(
+          "switchTeam",
+          "Equipe " + (p.studioSlot ? "A" : "B") + " · " + esc(p.second.title),
+        )
+      : "")
+  );
+}
+function studioTasks() {
   const g = p.project;
   if (g)
     return (
@@ -373,7 +450,7 @@ function render() {
     main.innerHTML = lobby();
     return;
   }
-  show(p);
+  show(p, w.week);
   const a = p.staff[0];
   const stat = (key, value, cls = "") =>
     '<div class="' +
@@ -393,7 +470,7 @@ function render() {
             .join(""),
         )
       : badge(w.players.filter((t) => t.vote).length + "/" + w.players.length);
-  main.innerHTML = `<header>${row('<canvas class="face" width="56" height="56"></canvas>' + stat('<span style="color:' + colors[a.color] + '">' + symbols[a.emblem] + "</span> " + esc(a.name), esc(session.name)))}${stat("Caixa", cash(p.cash), p.cash < 0 ? "bad" : "stat")}${stat("Fãs", num(p.fans), "secondary")}${stat("Calendário", R.clock(w))}${time}${primary("step", p.vote ? "Cancelar" : "Semana ▸")}${btn("options", "Menu")}</header>${mode ? '<div class="hint">' + mode.label + btn("stop", "Cancelar") + "</div>" : '<aside class="panel stack">' + tasks() + '</aside><div class="status stack">' + card("<small>Em alta</small><h3>" + R.genres[w.hot] + "</h3><p>" + esc(w.news[0].msg) + "</p>") + (p.study ? card("Pesquisa • " + R.tech[p.study.id][0] + progress(p.study)) : "") + (p.analysis ? card("Relatório • " + R.genres[p.analysis.genre] + progress({ ...p.analysis, total: 25 })) : "") + "</div>"}<div class="bar">${btn("zoom", "−", 0) + btn("zoom", "＋", 1) + btn("reset", "Centrar") + btn("labels", "Salas")}</div><nav>${Object.entries(
+  main.innerHTML = `<header>${row('<canvas class="face" width="56" height="56"></canvas>' + stat('<span style="color:' + colors[a.color] + '">' + symbols[a.emblem] + "</span> " + esc(a.name), esc(session.name)))}${stat("Caixa", cash(p.cash), p.cash < 0 ? "bad" : "stat")}${stat("Fãs", num(p.fans), "secondary")}${stat("Calendário", R.clock(w))}${time}${primary("step", p.vote ? "Cancelar" : "Semana ▸")}${btn("options", "Menu")}</header>${mode ? '<div class="hint">' + mode.label + btn("stop", "Cancelar") + "</div>" : '<aside class="panel stack">' + tasks() + '</aside><div class="status stack">' + historicalPanel() + (p.study ? card("Pesquisa • " + R.tech[p.study.id][0] + progress(p.study)) : "") + (p.analysis ? card("Relatório • " + R.genres[p.analysis.genre] + progress({ ...p.analysis, total: 25 })) : "") + "</div>"}<div class="bar">${btn("zoom", "−", 0) + btn("zoom", "＋", 1) + btn("reset", "Centrar") + btn("labels", "Salas")}</div><nav>${Object.entries(
     pages,
   )
     .map(([k, v]) => btn(k, icon(k) + v))
@@ -658,9 +735,24 @@ function project(id) {
             ...(p.engine ? [p.engineName + " v" + p.engine] : []),
           ]),
       ) +
+      grid(
+        select(
+          "Proposta criativa",
+          "direction",
+          S.directions.map((a) => a[0]),
+          prev?.direction,
+        ) +
+          select(
+            "Modelo",
+            "model",
+            S.models.map((a) => a[0]),
+          ) +
+          select("Mercado prioritário", "region", S.audiences),
+      ) +
+      '<p class="muted" id="designInfo"></p>' +
       "<h3>Plataformas</h3><p>Preço de referência por plataforma. Veja o público de cada uma em Mercado.</p>" +
       row(
-        R.platforms
+        S.environment(w)
           .map((name, i) =>
             (i === 5 && p.hardware?.progress !== 120) ||
             (i === 4 && R.unlocked(w) < 2005)
@@ -714,10 +806,29 @@ function project(id) {
         (document.querySelector("#val" + i).textContent =
           v + (report ? " • ideal " + report.goal[i] : "")),
     );
+    const extra = S.extra(d, p);
+    const fans = S.regions
+      .filter((a) => a[1].includes(d.genre))
+      .map((a) => a[0]);
+    const incoming = schedule(w).filter(
+      (t) => t.due - w.week < 18 && t.genre === d.genre,
+    );
+    document.querySelector("#designInfo").textContent =
+      S.models[d.model][3] +
+      " Público forte em " +
+      fans.join(" e ") +
+      ". " +
+      (d.region ? "Campanha regional de US$ 4.500. " : "") +
+      (incoming.length
+        ? "Concorrência próxima • " + incoming.map((g) => g.title).join(", ")
+        : "");
     document.querySelector("#estimate").textContent =
-      cash(R.budget(d)) +
+      cash(R.budget(d) + extra.cost) +
       " · " +
-      ([65, 165, 340][d.size] + d.features.length * 9 + d.targets.length * 8) +
+      ([65, 165, 340][d.size] +
+        d.features.length * 9 +
+        d.targets.length * 8 +
+        extra.work) +
       " pontos de trabalho";
   };
   form.oninput();
@@ -758,15 +869,16 @@ function lab() {
 function gameCard(g, own = false) {
   const played = w.week - g.week;
   const details = own
-    ? "<p>" +
+    ? btn("dossier", "Vendas e estratégias", g.id) +
+      "<p>" +
       esc(g.review) +
       "<br>Receita " +
       cash(g.income) +
       " · Resultado direto " +
-      cash(g.income - g.cost) +
+      cash(g.income + (g.advance || 0) - g.cost) +
       "</p>" +
       row(
-        (g.publisher === 2 && played < 26
+        (g.publisher === 2 && played < S.lifespan(g)
           ? btn(
               "print",
               "Imprimir 1.000 • 5 mil (" + g.stock + " em estoque)",
@@ -781,7 +893,8 @@ function gameCard(g, own = false) {
       )
     : "";
   return card(
-    "<small>" +
+    cover(g) +
+      "<small>" +
       esc(g.studio) +
       " · " +
       R.genres[g.genre] +
@@ -792,7 +905,9 @@ function gameCard(g, own = false) {
       "/100</h3><p>" +
       cash(g.price) +
       " · " +
-      (played >= 26 ? "Vendas encerradas" : num(g.units) + " un./sem.") +
+      (played >= S.lifespan(g)
+        ? "Vendas encerradas"
+        : num(g.units) + " un./sem.") +
       "<br>" +
       num(g.sold) +
       " vendidos</p>" +
@@ -836,7 +951,11 @@ function catalog() {
 }
 function market() {
   return (
-    '<div class="tabs">' +
+    row(
+      btn("archive", "Arquivo histórico") +
+        btn("timeline", "Desafios históricos"),
+    ) +
+    '<p class="muted">Notas, vendas e semanas são simuladas. As fotos representam gestores fictícios.</p><div class="tabs">' +
     ["Mais vendidos", "Estúdios", "Calendário", "Notícias", "Plataformas"]
       .map((t, i) => btn("marketTab", t, i))
       .join("") +
@@ -873,7 +992,7 @@ function marketPage(i) {
   if (i === 0)
     return grid(
       w.games
-        .filter((g) => w.week - g.week < 26)
+        .filter((g) => w.week - g.week < S.lifespan(g))
         .sort((a, b) => b.units - a.units)
         .map((g) => gameCard(g))
         .join(""),
@@ -885,7 +1004,7 @@ function marketPage(i) {
         .map((r, i) =>
           card(
             row(
-              (r.next
+              (r.id.startsWith("npc") || r.historical
                 ? photo(r.face)
                 : '<canvas class="face" width="56" height="56" data-player="' +
                   w.players.indexOf(r) +
@@ -895,39 +1014,30 @@ function marketPage(i) {
                 ". " +
                 esc(r.name) +
                 "</h3>" +
-                esc(r.next ? R.names[r.face] : r.founder.name) +
+                esc(
+                  r.historical
+                    ? "Mercado histórico"
+                    : r.next
+                      ? R.names[r.face]
+                      : r.founder.name,
+                ) +
                 "</div>",
             ) +
               badge(num(r.fans) + " fãs") +
-              (r.next
-                ? "<p>" + R.genres[r.special] + " · " + r.next + "</p>"
-                : num(r.subs) + " assinantes"),
+              (r.historical
+                ? "<p>" +
+                  esc(r.last) +
+                  " · " +
+                  r.releases +
+                  " lançamento(s)</p>"
+                : r.next
+                  ? "<p>" + R.genres[r.special] + " · " + r.next + "</p>"
+                  : num(r.subs) + " assinantes"),
           ),
         )
         .join(""),
     );
-  if (i === 2)
-    return stack(
-      [...w.rivals]
-        .sort((a, b) => a.due - b.due)
-        .map((r) =>
-          card(
-            row(
-              photo(r.face) +
-                "<div><h3>" +
-                r.next +
-                "</h3>" +
-                r.name +
-                " • " +
-                R.genres[r.genre] +
-                " • em " +
-                (r.due - w.week) +
-                " sem.</div>",
-            ),
-          ),
-        )
-        .join(""),
-    );
+  if (i === 2) return timeline();
   return stack(
     w.awards.map((t) => badge(esc(t))).join("") +
       w.news
@@ -1008,6 +1118,10 @@ function industry() {
 }
 function finance() {
   return (
+    grid(
+      card(chart(p.ledger.map((t) => t.cash).reverse(), "Evolução do caixa")) +
+        card(territory(p.territories)),
+    ) +
     card(
       "<h2>" +
         cash(p.cash) +
@@ -1048,10 +1162,11 @@ function openPage(key) {
     build: construction,
     furniture,
     team,
-    create: projects,
+    create: () => producerPanel() + dilemma(p.project) + projects(),
     market,
     lab,
     finance,
+    career: milestones,
     catalog,
     industry,
   };
@@ -1065,6 +1180,24 @@ document.addEventListener("click", async (e) => {
     id = Number(b.dataset.id);
   if (Object.hasOwn(pages, op)) return openPage(op);
   switch (op) {
+    case "archive":
+      archive();
+      break;
+    case "dossier":
+      dossier(id);
+      break;
+    case "port":
+    case "localize": {
+      const [game, target] = b.dataset.id.split("-").map(Number);
+      play(op, { id: game, target });
+      break;
+    }
+    case "timeline":
+      dialog("Calendário competitivo", timeline());
+      break;
+    case "choice":
+      play("choice", { id, event: p.project.decision });
+      break;
     case "close":
       modal.close();
       break;
@@ -1198,18 +1331,7 @@ document.addEventListener("click", async (e) => {
       dialog("Criar engine", field("Nome", "title"), "engine", "Desenvolver");
       break;
     case "launch":
-      dialog(
-        "Lançar " + esc(p.project.title),
-        select("Distribuição", "publisher", [
-          "Farol • 38% para você, alcance +40%",
-          "Vento • 55% para você",
-          "Própria • 92%, alcance −14%",
-        ]) +
-          number("Preço por cópia em US$", "price", 32, 5, 100) +
-          "<p>Distribuição própria exige impressora na fábrica. Imprima o lote em Jogos antes de avançar a semana.</p>",
-        "ship",
-        "Publicar jogo",
-      );
+      launchForm();
       break;
     case "hardware":
       dialog(
@@ -1279,3 +1401,484 @@ setInterval(() => {
   if (room.mode === "multi") request("state");
   else if (!modal.open && p) play("step");
 }, 180);
+
+function cover(g) {
+  const hash = Array.from(g.title).reduce((a, b) => a + b.charCodeAt(0), 0);
+  return `<div class="boxart art${g.genre % 5}" style="--h:${(hash * 37) % 360}"><strong>${esc(
+    g.title
+      .replace(/[^a-z0-9 ]/gi, "")
+      .split(" ")
+      .filter(Boolean)
+      .map((x) => x[0])
+      .join("")
+      .slice(0, 3)
+      .toUpperCase(),
+  )}</strong><b>${g.year || R.genres[g.genre]}</b></div>`;
+}
+function historicalRow(g, showButton = false) {
+  const wait = g.due - w.week;
+  return (
+    '<div class="entry">' +
+    cover(g) +
+    '<div class="grow"><small>' +
+    esc(g.company) +
+    " · " +
+    R.genres[g.genre] +
+    "</small><h3>" +
+    esc(g.title) +
+    "</h3><p>" +
+    R.clock({ ...w, week: g.due }) +
+    " · " +
+    (wait ? "em " + wait + " sem." : "agora") +
+    "</p></div>" +
+    (showButton && !p.duel ? btn("challenge", "Desafiar", g.due) : "") +
+    "</div>"
+  );
+}
+function historicalPanel() {
+  const next = schedule(w)[0];
+  const focus = p.duel || next;
+  return (
+    (focus
+      ? '<section class="spotlight stack"><small>' +
+        (p.duel ? "Desafio em curso" : "Estreia histórica") +
+        "</small>" +
+        cover(focus) +
+        "<h3>" +
+        esc(focus.title) +
+        "</h3><p>" +
+        esc(focus.company) +
+        " · " +
+        (focus.due >= w.week
+          ? "em " + (focus.due - w.week) + " sem."
+          : "resultado em " + (focus.due + 4 - w.week) + " sem.") +
+        "</p>" +
+        btn("timeline", "Ver calendário") +
+        "</section>"
+      : "") +
+    card(
+      "<small>Tendência · " +
+        R.genres[w.hot] +
+        "</small><p>" +
+        esc(w.news[0].msg) +
+        "</p>",
+    )
+  );
+}
+function timeline() {
+  const scheduled = schedule(w);
+  const text = p.duel
+    ? "<h3>Contra " +
+      esc(p.duel.title) +
+      "</h3><p>Estreia rival em " +
+      R.clock({ ...w, week: p.duel.due }) +
+      ". A avaliação sai quatro semanas depois.</p>"
+    : "<h3>Escolha seu rival</h3>";
+  return (
+    card(
+      text +
+        "<p>Lance um jogo até três semanas antes ou depois do rival. Iguale ou supere a nota dele para receber US$ 35 mil e 1.200 fãs. Vale sua melhor estreia nesse intervalo.</p>",
+    ) +
+    (scheduled.length
+      ? scheduled.map((g) => historicalRow(g, true)).join("")
+      : "<p>O acervo termina em 2026. Os concorrentes fictícios continuam produzindo.</p>") +
+    "<h3>Estúdios independentes</h3>" +
+    w.rivals
+      .filter((r) => !r.historical)
+      .sort((a, b) => a.due - b.due)
+      .map((r) =>
+        row(
+          photo(r.face) +
+            "<div><b>" +
+            esc(r.next) +
+            "</b><p>" +
+            esc(r.name) +
+            " · " +
+            R.genres[r.genre] +
+            " · em " +
+            (r.due - w.week) +
+            " sem.</p></div>",
+        ),
+      )
+      .join("") +
+    p.results.map((t) => card(esc(t))).join("")
+  );
+}
+function archive() {
+  dialog(
+    "Arquivo de jogos",
+    `<div class="spotlight stack"><small>1985 a 2026</small><h2>${historyGames.length} lançamentos · ${companies.length} empresas e criadores</h2><p>A empresa indicada participou do desenvolvimento ou da publicação. Usamos o ano de lançamento, inclusive edições originais em outros países. Semanas, gêneros, retratos de representantes, notas e vendas fazem parte da simulação.</p></div>` +
+      grid(
+        field(
+          "Pesquisar jogo ou empresa",
+          "query",
+          "",
+          'placeholder="Ex.: Capcom"',
+        ) +
+          select(
+            "Ano",
+            "archiveYear",
+            ["Todos", ...R.years],
+            w ? Math.max(0, R.unlocked(w) - 1984) : 0,
+          ) +
+          select("Gênero", "archiveGenre", ["Todos", ...R.genres]),
+      ) +
+      '<div id="findings" class="stack"></div>',
+  );
+  const form = modal.querySelector("form");
+  form.oninput = () => {
+    const data = new FormData(form),
+      year = Number(data.get("archiveYear")),
+      genre = Number(data.get("archiveGenre"));
+    const filtered = historyGames.filter(
+      (g) =>
+        (!year || g.year === year + 1984) &&
+        (!genre || g.genre === genre - 1) &&
+        (g.title + " " + g.company)
+          .toLowerCase()
+          .includes(data.get("query").trim().toLowerCase()),
+    );
+    document.querySelector("#findings").innerHTML =
+      "<small>" +
+      filtered.length +
+      " resultados</small>" +
+      filtered
+        .map(
+          (g) =>
+            '<div class="entry">' +
+            cover(g) +
+            "<div><small>" +
+            esc(g.company) +
+            " · " +
+            R.genres[g.genre] +
+            "</small><h3>" +
+            esc(g.title) +
+            "</h3></div></div>",
+        )
+        .join("");
+  };
+  form.oninput();
+}
+function milestones() {
+  const values = S.goals(p);
+  return (
+    '<section class="spotlight stack"><small>' +
+    esc(session.name) +
+    " · " +
+    S.identities[p.identity][0] +
+    "</small><h2>" +
+    p.claimed.length +
+    " de " +
+    S.missions.length +
+    " conquistas</h2><p>" +
+    S.identities[p.identity][1] +
+    '</p><div class="row">' +
+    badge(num(p.units) + " unidades") +
+    badge("Recorde " + p.record + "/100") +
+    badge(p.victories + " desafios vencidos") +
+    "</div></section>" +
+    grid(
+      S.missions
+        .map(([name, detail, max, reward], i) => {
+          const done = p.claimed.includes(i);
+          return card(
+            "<h3>" +
+              name +
+              "</h3><p>" +
+              detail +
+              "</p>" +
+              progress({
+                progress: done ? max : Math.max(0, values[i]),
+                total: max,
+              }) +
+              (done
+                ? badge("Resgatado")
+                : values[i] >= max
+                  ? primary("claim", "Resgatar " + cash(reward), i)
+                  : "<small>" +
+                    num(values[i]) +
+                    " / " +
+                    num(max) +
+                    " · " +
+                    cash(reward) +
+                    "</small>"),
+          );
+        })
+        .join(""),
+    )
+  );
+}
+function dilemma(g) {
+  if (g?.decision == null) return "";
+  const [name, description, options] = S.offers[g.decision];
+  return (
+    '<section class="decision stack"><small>Reunião de produção</small><h2>' +
+    name +
+    "</h2><p>" +
+    description +
+    "</p>" +
+    options
+      .map(([label, cost, quality, hype, bugs, work], i) => {
+        const deltas = [
+          cost ? -cost + " US$" : "",
+          quality ? quality + " nota" : "",
+          hype ? hype + " expectativa" : "",
+          bugs ? bugs + " bugs" : "",
+          work ? work + " trabalho" : "",
+        ]
+          .filter(Boolean)
+          .map((x) => (x.startsWith("-") ? x : "+" + x));
+        return btn(
+          "choice",
+          label +
+            "<span>" +
+            (deltas.join(" · ") || "Sem alterações") +
+            "</span>",
+          i,
+        );
+      })
+      .join("") +
+    "</section>"
+  );
+}
+function producerPanel() {
+  return card(
+    '<div class="between"><b>Produção ' +
+      (p.studioSlot ? "B" : "A") +
+      "</b>" +
+      btn(
+        "switchTeam",
+        p.second ? "Abrir " + esc(p.second.title) : "Trocar produção",
+      ) +
+      "</div><p>Duas salas de desenvolvimento com equipe permitem dois projetos ao mesmo tempo. O esforço é dividido. Com uma sala ativa, o projeto em primeiro plano tem prioridade.</p>",
+  );
+}
+function chart(points, legend) {
+  if (!points?.length) return "<p>Avance uma semana para ver os dados.</p>";
+  const peak = Math.max(1, ...points.map(Math.abs));
+  return (
+    '<div class="stack"><small>' +
+    legend +
+    " · pico " +
+    num(Math.max(...points)) +
+    '</small><div class="columns">' +
+    points
+      .map(
+        (v, i) =>
+          '<div title="' +
+          num(v) +
+          '" style="height:' +
+          Math.max(3, (100 * Math.abs(v)) / peak) +
+          "%;background:" +
+          (v < 0 ? "#e28666" : "#188677") +
+          '"></div>',
+      )
+      .join("") +
+    '</div><div class="between muted"><span>Há ' +
+    points.length +
+    " sem.</span><b>Última • " +
+    num(points.at(-1)) +
+    "</b></div></div>"
+  );
+}
+function territory(totals) {
+  return S.regions
+    .map(
+      ([name], i) =>
+        '<div class="stack"><div class="between">' +
+        name +
+        "<b>" +
+        num(totals[i]) +
+        " un.</b></div>" +
+        progress({ progress: totals[i], total: Math.max(1, ...totals) }) +
+        "</div>",
+    )
+    .join("");
+}
+function dossier(id) {
+  const g = w.games.find((t) => t.id === id && t.owner === room.id);
+  if (!g) return;
+  const active = w.week - g.week < S.lifespan(g);
+  const style =
+    g.style > 0
+      ? "A direção criativa combinou com o gênero."
+      : g.style < 0
+        ? "O estilo escolhido dividiu o público."
+        : "";
+  const note =
+    g.score >= 85
+      ? "Seleção da redação"
+      : g.score >= 70
+        ? "Recomendado"
+        : g.score >= 50
+          ? "Recepção mista"
+          : "Estreia difícil";
+  const net = g.income + (g.advance || 0) - g.cost;
+  dialog(
+    esc(g.title),
+    '<div class="spotlight stack"><small>' +
+      note +
+      " · " +
+      R.genres[g.genre] +
+      "</small><h2>" +
+      g.score +
+      "/100 · " +
+      num(g.sold) +
+      " vendidos</h2><p>" +
+      esc(g.review) +
+      ". " +
+      style +
+      "</p>" +
+      row(
+        badge("Resultado " + cash(net)) +
+          badge("Adiantamento " + cash(g.advance || 0)),
+      ) +
+      "</div>" +
+      grid(
+        card(chart(g.trail, "Unidades por semana")) +
+          card(territory(g.regional || [0, 0, 0])),
+      ) +
+      "<p>" +
+      esc(g.terms?.name || R.publishers[g.publisher]?.[0]) +
+      " · " +
+      esc(S.models[g.model || 0][0]) +
+      " · " +
+      g.targets.map((i) => R.platforms[i]).join(", ") +
+      " · " +
+      (active
+        ? S.lifespan(g) - w.week + g.week + " semanas restantes"
+        : "Vendas encerradas") +
+      "</p>" +
+      (g.model === 2
+        ? card(
+            "<b>" +
+              num(g.active || 0) +
+              " jogadores ativos</b>Serviço acumulado " +
+              cash(g.liveIncome),
+          )
+        : "") +
+      (g.decisions?.length
+        ? "<p>Decisões • " + g.decisions.map(esc).join(" · ") + "</p>"
+        : "") +
+      (g.dlc
+        ? badge(
+            "Expansão • " +
+              num(g.dlc.units) +
+              " cópias · " +
+              cash(g.dlc.revenue),
+          )
+        : g.sold
+          ? btn("dlc", "Lançar expansão • US$ 11.500", id)
+          : "") +
+      (active
+        ? "<h3>Plano comercial</h3>" +
+          (!g.sale
+            ? btn("sale", "Oferta de 35% por uma semana", id)
+            : badge("Oferta programada")) +
+          "<p>Localizar para uma região aumenta sua demanda em 65% e melhora a reputação do estúdio.</p>" +
+          row(
+            S.regions
+              .map(([n], i) =>
+                g.localized?.includes(i)
+                  ? badge(n)
+                  : btn("localize", n + " • 5 mil", id + "-" + i),
+              )
+              .join(""),
+          ) +
+          (g.targets.length < 4 && g.format !== 2
+            ? "<h3>Portabilidade • US$ 8.500 por plataforma</h3>" +
+              row(
+                S.environment(w)
+                  .map((n, i) =>
+                    g.targets.includes(i) ||
+                    (i === 4 && R.unlocked(w) < 2005) ||
+                    (i === 5 && p.hardware?.progress !== 120)
+                      ? ""
+                      : btn("port", esc(n), id + "-" + i),
+                  )
+                  .join(""),
+              )
+            : "")
+        : "") +
+      btn("catalog", "Voltar ao catálogo"),
+  );
+}
+function launchForm() {
+  const g = p.project;
+  dialog(
+    "Lançar " + esc(g.title),
+    "<p>Propostas simuladas. Afinidade, fãs, experiência e expectativa aumentam seu poder de negociação.</p>" +
+      select(
+        "Distribuidora",
+        "publisher",
+        S.publishers(w, p, g).map((offer, i) =>
+          i === 2
+            ? "Distribuição própria • exige fábrica"
+            : offer.name +
+              (offer.fit ? " • afinidade" : "") +
+              " · relação " +
+              offer.trust,
+        ),
+      ) +
+      select("Contraproposta", "ask", [
+        "Oferta inicial",
+        "Pedir +4 pontos percentuais",
+        "Pedir +8 pontos percentuais",
+        "Pedir +12 pontos percentuais",
+      ]) +
+      select("Contrato", "format", [
+        "Sem adiantamento",
+        "Pré-venda • menor participação",
+        "Exclusividade • apenas uma plataforma",
+      ]) +
+      number("Preço por cópia em US$", "price", 32, 5, 100) +
+      '<div id="terms"></div>',
+    "ship",
+    "Publicar jogo",
+  );
+  const form = modal.querySelector("form");
+  form.oninput = () => {
+    const d = read(form),
+      terms = S.deal(g, d.publisher, d.format, w, p, d.ask);
+    const invalid =
+      (d.format && d.publisher === 2) ||
+      (d.format === 2 && g.targets.length !== 1);
+    const royalty = terms.share * d.price;
+    const needed = Math.ceil(
+      Math.max(0, g.cost - terms.advance) /
+        Math.max(0.01, royalty - (d.publisher === 2 ? 5 : 0)),
+    );
+    document.querySelector("#terms").innerHTML = !terms.accepted
+      ? '<p class="bad">' +
+        (d.publisher === 2
+          ? "Use a oferta inicial para distribuir por conta própria."
+          : "A empresa recusou. Reduza o pedido ou aumente a expectativa do jogo.") +
+        "</p>"
+      : invalid
+        ? '<p class="bad">Pré-venda exige distribuidora. Exclusividade exige também uma única plataforma.</p>'
+        : card(
+            "<h3>" +
+              cash(terms.advance) +
+              " de adiantamento</h3><p>Participação " +
+              (100 * terms.share).toFixed(1) +
+              "% · alcance " +
+              num(terms.reach * 100) +
+              "%<br>Receita por unidade US$ " +
+              royalty.toFixed(2) +
+              "</p><b>" +
+              (d.publisher === 2 && royalty <= 5
+                ? "A tiragem custa mais do que a receita por unidade."
+                : num(needed) + " cópias para recuperar o custo direto") +
+              "</b>" +
+              (d.publisher === 2
+                ? "<p>Imprima o primeiro lote em Jogos antes de avançar a semana.</p>"
+                : "") +
+              (g.decision != null
+                ? "<p>Publicar encerra a decisão pendente sem aplicar bônus.</p>"
+                : ""),
+          );
+    form.querySelector("button.primary").disabled =
+      !!invalid || !terms.accepted;
+  };
+  form.oninput();
+}

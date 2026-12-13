@@ -1,3 +1,5 @@
+import * as season from "./season.js";
+import { lifespan, producers } from "../public/strategy.js";
 import * as R from "../public/rules.js";
 const fits = [
   [0, 1, 7],
@@ -85,6 +87,7 @@ export function founder(d) {
     emblem: 6,
     color: 6,
     style: 5,
+    identity: 4,
   }))
     a[key] = index(d[key], max) ? d[key] : 0;
   a.empty = d.empty === true;
@@ -162,7 +165,7 @@ function rivalGame(w, r) {
   r.due = w.week + 8 + roll(w, 14);
 }
 export function init(s) {
-  if (s.city) return;
+  if (s.city) return season.upgrade(s);
   const w = (s.city = {
     year: s.year,
     week: 0,
@@ -176,7 +179,7 @@ export function init(s) {
   for (const c of s.campaign.seed)
     w.seed = Math.imul(w.seed, 31) + c.charCodeAt(0);
   w.hot = roll(w, 10);
-  w.rivals = brands.map((name, i) => {
+  w.rivals = brands.slice(0, 5).map((name, i) => {
     const special = roll(w, 10);
     const r = {
       name,
@@ -189,7 +192,7 @@ export function init(s) {
       fans: 1000 + roll(w, 8000),
     };
     rivalGame(w, r);
-    r.due = i + 1;
+    r.due = i * 3 + 1;
     return r;
   });
   w.news = [];
@@ -197,6 +200,7 @@ export function init(s) {
     player.studio = player.name;
     player.company = office(player.founder, s.campaign.difficulty);
   }
+  season.upgrade(s);
   applicants(s);
   news(w, "Tendência do trimestre • " + R.genres[w.hot]);
 }
@@ -293,6 +297,10 @@ function tick(s, player) {
   const p = player.company,
     w = s.city,
     power = work(p);
+  if (p.identity === 2) {
+    power[1] *= 1.3;
+    power[9] *= 1.3;
+  }
   p.balance = {
     cost: R.expenses(p),
     sales: 0,
@@ -302,35 +310,41 @@ function tick(s, player) {
   };
   p.cash -= p.balance.cost;
   p.vote = false;
-  const g = p.project;
-  if (g) {
+  const running = ["project", "second"].filter((k) => p[k]);
+  const lanes = producers(p);
+  for (const key of running) {
+    const g = p[key];
+    const fraction =
+      running.length === 1 ? 1 : lanes >= 2 ? 0.5 : key === "project" ? 1 : 0;
+    const effort = power[0] * fraction;
     if (!g.done) {
-      g.progress = Math.min(g.total, g.progress + power[0]);
-      if (g.kind === "game" && power[0])
-        g.bugs += roll(w, 4) + (p.pace === 2 ? 2 : 0);
+      g.progress = Math.min(g.total, g.progress + effort);
+      if (g.kind === "game" && effort)
+        g.bugs += roll(w, 3) + (p.pace === 2 ? 2 : 0);
       if (g.progress >= g.total) {
         g.done = true;
         if (g.kind === "contract") {
           p.cash += g.reward;
           p.balance.services += g.reward;
-          p.project = null;
+          p[key] = null;
         }
         if (g.kind === "engine") {
           p.engine++;
           p.engineName = g.title;
-          p.project = null;
+          p[key] = null;
         }
         news(w, player.name + " concluiu " + g.title);
       } else if (g.kind === "contract" && g.due <= w.week) {
-        p.project = null;
+        p[key] = null;
         news(w, player.name + " perdeu o prazo do contrato.");
       }
     }
     if (g.kind === "game") {
-      g.bugs = Math.max(0, g.bugs - Math.floor(power[4] / 2));
-      g.art = Math.min(8, g.art + power[5] / 8);
-      g.sound = Math.min(6, g.sound + power[6] / 8);
-      g.hype = Math.min(100, g.hype + power[7] / 2);
+      season.production(g);
+      g.bugs = Math.max(0, g.bugs - Math.floor((power[4] * fraction) / 2));
+      g.art = Math.min(8, g.art + (power[5] * fraction) / 8);
+      g.sound = Math.min(6, g.sound + (power[6] * fraction) / 8);
+      g.hype = Math.min(100, g.hype + (power[7] * fraction) / 2);
     }
   }
   if (p.study) {
@@ -388,22 +402,30 @@ function advance(s) {
     w.candidates = [];
     applicants(s);
   }
-  for (const r of w.rivals) if (r.due <= w.week) rivalGame(w, r);
+  for (const r of w.rivals)
+    if (!r.historical && r.due <= w.week) rivalGame(w, r);
+  season.arrivals(w, news);
   for (const player of s.players) tick(s, player);
   const recent = w.games.filter((g) => w.week - g.week <= 6);
   for (const g of w.games) {
     g.units = 0;
     const age = w.week - g.week;
-    if (age >= 27) continue;
+    if (age > lifespan(g) || age === 0) continue;
     const p = s.players.find((a) => a.id === g.owner)?.company;
     const owner = p || w.rivals.find((r) => r.id === g.owner);
+    const historical = recent.filter(
+      (t) => t.year && t.genre === g.genre && t !== g,
+    ).length;
     const rivalry = recent.filter((t) => t !== g && t.genre === g.genre).length;
-    const demand = (w.hot === g.genre ? 1.6 : 1) / (1 + 0.22 * rivalry);
+    const demand =
+      (w.hot === g.genre ? 1.6 : 1) / (1 + 0.22 * rivalry + 0.25 * historical);
     const subscription = s.players.some((a) =>
       a.company.pass?.ids.includes(g.id),
     );
     const reach = p
-      ? R.publishers[g.publisher][2] * R.platformDemand(w, p, g)
+      ? (g.terms?.reach ?? R.publishers[g.publisher][2]) *
+        R.platformDemand(w, p, g) *
+        season.regionalDemand(g, p)
       : Math.min(2.4, (32 / g.price) ** 1.45);
     const units = Math.round(
       (800 * (1 + g.size) + Math.sqrt(owner.fans) * 6) *
@@ -417,7 +439,10 @@ function advance(s) {
     g.units = g.publisher === 2 ? Math.min(g.stock, units) : units;
     if (g.publisher === 2) g.stock -= g.units;
     const sale = Math.round(
-      g.units * g.price * (p ? R.publishers[g.publisher][1] : 0.6),
+      g.units *
+        g.price *
+        (g.sale ? 0.65 : 1) *
+        (p ? (g.terms?.share ?? R.publishers[g.publisher][1]) : 0.6),
     );
     g.sold += g.units;
     g.income += sale;
@@ -427,15 +452,17 @@ function advance(s) {
     if (p) {
       p.cash += sale;
       p.balance.sales += sale;
+      season.accounts(g, p, w);
     }
   }
+  for (const player of s.players) season.finishWeek(w, player, news);
   for (const { company: p } of s.players) {
     p.ledger.unshift({ ...p.balance, cash: p.cash });
     p.ledger = p.ledger.slice(0, 12);
   }
   if (w.week % 52 === 0) {
     const winner = w.games
-      .filter((g) => w.week - g.week <= 52)
+      .filter((g) => g.week < w.week && w.week - g.week <= 52)
       .sort((a, b) => b.score - a.score || b.sold - a.sold)[0];
     const award =
       R.unlocked(w) - 1 + " • " + winner.title + " · " + winner.studio;
@@ -516,7 +543,7 @@ function publish(p, w, g, d, player) {
   assert(
     g?.done &&
       g.kind === "game" &&
-      index(d.publisher, 3) &&
+      Number.isInteger(d.publisher) &&
       index(d.price, 101) &&
       d.price >= 5,
   );
@@ -525,6 +552,7 @@ function publish(p, w, g, d, player) {
     !self || p.furniture.some((f) => f.item === 6),
     "Instale uma impressora na fábrica.",
   );
+  season.launch(p, w, g, d);
   const goal = targets[g.genre];
   const distance = g.focus.reduce((v, x, i) => v + Math.abs(x - goal[i]), 0);
   const fit = fits[g.genre].includes(g.theme);
@@ -534,6 +562,7 @@ function publish(p, w, g, d, player) {
       Math.min(
         100,
         75 +
+          g.qualityBoost +
           roll(w, 10) -
           distance * 1.1 +
           (fit ? 8 : -6) +
@@ -561,6 +590,17 @@ function publish(p, w, g, d, player) {
     " · " +
     g.bugs +
     " bugs";
+  if (!self) {
+    p.relations ??= {};
+    const partner = g.terms.name;
+    p.relations[partner] = Math.min(
+      10,
+      Math.max(
+        -5,
+        (p.relations[partner] || 0) + (score >= 80 ? 3 : score >= 60 ? 1 : -2),
+      ),
+    );
+  }
   const id = ++w.serial;
   w.games.unshift({
     ...g,
@@ -577,6 +617,7 @@ function publish(p, w, g, d, player) {
     sold: 0,
     units: 0,
   });
+  p.record = Math.max(p.record, score);
   p.xp[g.genre]++;
   p.history.unshift(id);
   p.history = p.history.slice(0, 35);
@@ -599,6 +640,7 @@ export function command(s, player, d) {
     assert(n === 0 || p.cash >= n, "Saldo insuficiente. Consulte o banco.");
     p.cash -= n;
   }
+  if (season.specialAction(s, player, d, pay)) return;
   const { x, y, id } = d;
   const valid = index(x, p.width) && index(y, p.height);
   const room = R.roomAt(p, x, y);
@@ -723,6 +765,7 @@ export function command(s, player, d) {
       );
       if (d.op === "new") {
         p.project = design(p, d, w);
+        season.prepare(p, d, p.project, w, roll);
         pay(p.project.cost);
       }
       if (d.op === "contract") {
@@ -759,13 +802,20 @@ export function command(s, player, d) {
       assert(g?.kind === "game");
       pay(3800);
       g.bugs = Math.max(0, g.bugs - 6);
-      g.bonus = Math.min(5, g.bonus + 1);
+      g.polishes ??= 0;
+      if (g.polishes < 5) {
+        g.polishes++;
+        g.bonus++;
+      }
       g.cost += 3800;
       break;
     case "ad":
       assert(g?.kind === "game" && g.hype < 100);
       pay(8500);
-      g.hype = Math.min(100, g.hype + (staffed(7) ? 35 : 18));
+      g.hype = Math.min(
+        100,
+        g.hype + (staffed(7) ? 35 : 18) + (p.identity === 1 ? 10 : 0),
+      );
       g.cost += 8500;
       break;
     case "ship":
